@@ -1,0 +1,217 @@
+-- Copyright 2026 The hyperloglogplus-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- The answers for the sketch's methods.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Sketch ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    List, None, Some, [], drop, inl, inr, length, refl, ℕ, ⊤, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌%◌, ◌<◌, ◌^◌, ◌++◌, ◌∷◌, ◌≡◌,
+    ◌≤◌, ◌⊎◌
+from Rattle.hyperloglogplus.crate.needs use
+    sketch-impl-HyperLogLogPlus-B-count-corrected-requires-goal,
+    sketch-impl-HyperLogLogPlus-B-count-linear_count-correction-requires-goal,
+    sketch-impl-HyperLogLogPlus-B-count-overflow_sub-zeros-goal, sketch-impl-HyperLogLogPlus-B-count-settle-requires-goal,
+    sketch-settle-merge_codes-requires-goal,
+    sketch-impl-HyperLogLogPlus-B-insert_hash-invariant_of-self-goal,
+    sketch-impl-HyperLogLogPlus-B-insert_hash-returns-clause-content-goal,
+    sketch-impl-HyperLogLogPlus-B-insert_hash-set_greater-requires-goal,
+    sketch-impl-HyperLogLogPlus-B-insert_hash-settle-requires-goal,
+    sketch-impl-HyperLogLogPlus-B-new-invariant_of-result-goal, sketch-impl-HyperLogLogPlus-B-new-overflow_mul-result-goal
+from Rattle.hyperloglogplus.specs use Codes, IsCode, coded, zeros_in
+from native.Bits use two-pow-le-two-pow
+from native.List use length-append
+from Rattle.hyperloglogplus.crate.proofs.Codes use index-fits, rank-small
+from Rattle.hyperloglogplus.crate.proofs.Content use dense-insert, encoded-gives, sparse-insert
+from Rattle.hyperloglogplus.specs use encoded, gives, index, rank
+from RattleGenerated.Prelude use cond, eqb
+from std.Path use ap, subst, sym, ◌∙◌
+
+pub sketch-impl-HyperLogLogPlus-B-new-overflow_mul-result {𝓁} : sketch-impl-HyperLogLogPlus-B-new-overflow_mul-result-goal {𝓁}
+sketch-impl-HyperLogLogPlus-B-new-overflow_mul-result generics known =
+  let p = known.args.precision in
+  let pw = two-pow-le-two-pow p 18 known.if-precision-gt18.is in
+  let space = known.wide_words.address_space in
+  let ci : known.count.result ≡ 1 * 2 ^ p % 2 ^ 64 = known.count.is ∙ ap (λ m. 1 * 2 ^ p % m) space in
+  rw space (omega only (ci, pw))
+
+pub sketch-impl-HyperLogLogPlus-B-new-invariant_of-result {𝓁} : sketch-impl-HyperLogLogPlus-B-new-invariant_of-result-goal {𝓁}
+sketch-impl-HyperLogLogPlus-B-new-invariant_of-result generics known =
+  let p = known.args.precision in
+  let pw = two-pow-le-two-pow p 18 known.if-precision-gt18.is in
+  let space = known.wide_words.address_space in
+  let ci : known.count.result ≡ 1 * 2 ^ p % 2 ^ 64 = known.count.is ∙ ap (λ m. 1 * 2 ^ p % m) space in
+  let c : known.count.result ≡ 2 ^ p = omega only (ci, pw) in
+  let e = known.new-2.ensures.value in
+  record {
+    precise = (known.if-precision-lt4.is, known.if-precision-gt18.is);
+    sizes = rw (c, space) refl;
+    dense = tt;
+    codes = ([], e.0, e.1, tt);
+    small = (rw known.new.ensures.value (omega), λ _. rw e.0 (omega));
+  }
+
+pub small-sizes : (p : ℕ) → p ≤ 18 → 4 * 2 ^ p / 5 < 2 ^ 18
+small-sizes p le = let pw = two-pow-le-two-pow p 18 le in omega only (pw)
+
+pub sketch-impl-HyperLogLogPlus-B-insert_hash-set_greater-requires {𝓁} : sketch-impl-HyperLogLogPlus-B-insert_hash-set_greater-requires-goal {𝓁}
+sketch-impl-HyperLogLogPlus-B-insert_hash-set_greater-requires generics known =
+  let inv = known.ranges.self-invariant in
+  let p = known.args.self.old.precision in
+  let d : known.in-Some.field-0.count ≡ 2 ^ p = grind_qf only (inv.dense, known.in-Some.is) in
+  let e = known.dense_parts-index.ensures.value in
+  ( omega only (e.0, d, index-fits p known.args.hash inv.precise.0 inv.precise.1 known.ranges.hash)
+  , omega only (e.1, rank-small p known.args.hash inv.precise.0) )
+
+pub sketch-impl-HyperLogLogPlus-B-insert_hash-settle-requires {𝓁} : sketch-impl-HyperLogLogPlus-B-insert_hash-settle-requires-goal {𝓁}
+sketch-impl-HyperLogLogPlus-B-insert_hash-settle-requires generics known =
+  let inv = known.ranges.self-invariant in
+  let p = known.args.self.old.precision in
+  let tmp = known.args.self.old.tmpset in
+  let c = known.encode_hash-hash_code.result in
+  let none : known.borrow-registers.new ≡ None = known.end-value ∙ known.in-None.is in
+  let sz = inv.sizes in
+  let c2 : known.args.self.old.counts.2 ≡ 4 * 2 ^ p / 5 = ap (λ t. t.2) sz in
+  let few = small-sizes p inv.precise.1 in
+  ( inv.precise.0, inv.precise.1, sz, none, inv.codes
+  , rw known.push.ensures.value (omega only (length-append tmp [ c ], inv.small.0, c2, few))
+  , inv.small.1 known.in-None.is )
+
+pub sketch-impl-HyperLogLogPlus-B-insert_hash-invariant_of-self {𝓁} : sketch-impl-HyperLogLogPlus-B-insert_hash-invariant_of-self-goal {𝓁}
+sketch-impl-HyperLogLogPlus-B-insert_hash-invariant_of-self generics known =
+  let inv = known.ranges.self-invariant in
+  let p = known.args.self.old.precision in
+  let tmp = known.args.self.old.tmpset in
+  let sz = inv.sizes in
+  let c2 : known.args.self.old.counts.2 ≡ 4 * 2 ^ p / 5 = ap (λ t. t.2) sz in
+  elim known.match-registers.branch [
+    | inl way ↦
+        let d : way.in-Some.field-0.count ≡ 2 ^ p = grind_qf only (inv.dense, way.in-Some.is) in
+        rw (way.self-tmpset-is, way.self-sparse-is, way.self-registers-is, way.end-value) record {
+          precise = inv.precise;
+          sizes = sz;
+          dense = way.set_greater.ensures.count ∙ d;
+          codes = inv.codes;
+          small = (inv.small.0, λ h. absurd (cc h));
+        }
+    | inr way ↦
+        let c = way.encode_hash-hash_code.result in
+        elim way.if-len-counts.branch [
+          | inl w2 ↦
+              let s = w2.settle.ensures.value in
+              rw (way.self-tmpset-is, way.self-sparse-is, way.self-registers-is, w2.self-tmpset-is, w2.self-sparse-is,
+                  w2.self-registers-is) record {
+                precise = inv.precise;
+                sizes = sz;
+                dense = s.2;
+                codes = s.0;
+                small = (rw s.1 (omega), s.3);
+              }
+          | inr w2 ↦
+              rw (way.self-tmpset-is, way.self-sparse-is, way.self-registers-is, w2.self-tmpset-is, w2.self-sparse-is,
+                  w2.self-registers-is, way.end-value) record {
+                precise = inv.precise;
+                sizes = sz;
+                dense = inv.dense;
+                codes = inv.codes;
+                small = (omega only (w2.if-len-counts.is, way.len.ensures.value), inv.small.1);
+              }
+        ]
+  ]
+
+pub zeros-le : (l : List ℕ) (s n : ℕ) → zeros_in l s n ≤ n
+zeros-le l s zero = omega
+zeros-le l s (suc n) = grind (zeros-le l (suc s) n)
+
+pub sketch-settle-merge_codes-requires {𝓁} : sketch-settle-merge_codes-requires-goal {𝓁}
+sketch-settle-merge_codes-requires known =
+  let r = known.requires in
+  let c2 : known.args.counts.2 ≡ 4 * 2 ^ known.args.precision / 5 = ap (λ t. t.2) r.2 in
+  (r.0, r.1, r.4, r.5, omega only (r.6, c2, small-sizes known.args.precision r.1))
+
+pub sketch-impl-HyperLogLogPlus-B-count-settle-requires {𝓁} : sketch-impl-HyperLogLogPlus-B-count-settle-requires-goal {𝓁}
+sketch-impl-HyperLogLogPlus-B-count-settle-requires generics known =
+  let inv = known.ranges.self-invariant in
+  let p = known.args.self.old.precision in
+  let c2 : known.args.self.old.counts.2 ≡ 4 * 2 ^ p / 5 = ap (λ t. t.2) inv.sizes in
+  let none : known.args.self.old.registers ≡ None = grind_qf only (known.is_none.ensures.value, known.if-is_none.is) in
+  ( inv.precise.0, inv.precise.1, inv.sizes, none, inv.codes
+  , omega only (inv.small.0, c2, small-sizes p inv.precise.1)
+  , inv.small.1 none )
+
+pub sketch-impl-HyperLogLogPlus-B-count-linear_count-correction-requires {𝓁} : sketch-impl-HyperLogLogPlus-B-count-linear_count-correction-requires-goal {𝓁}
+sketch-impl-HyperLogLogPlus-B-count-linear_count-correction-requires generics known =
+  let inv = known.ranges.self-invariant in
+  let p = known.args.self.old.precision in
+  let c0 : known.args.self.old.counts.0 ≡ 2 ^ p = ap (λ t. t.0) inv.sizes in
+  let pw = two-pow-le-two-pow p 18 inv.precise.1 in
+  let dn : elim known.if-is_none.self-registers [ None ↦ ⊤ | Some r ↦ r.count ≡ 2 ^ p ] =
+    elim known.if-is_none.branch [
+      | inl w ↦ rw w.self-registers-is w.settle.ensures.value.2
+      | inr w ↦ rw w.self-registers-is inv.dense
+    ] in
+  let rc : known.in-Some.field-0.count ≡ 2 ^ p = grind_qf only (dn, known.in-Some.is) in
+  let z = zeros-le known.in-Some.field-0.buf 0 known.in-Some.field-0.count in
+  (omega only (c0, pw), omega only (known.zeros-zeros.ensures.value, z, rc, c0))
+
+pub sketch-impl-HyperLogLogPlus-B-count-corrected-requires {𝓁} : sketch-impl-HyperLogLogPlus-B-count-corrected-requires-goal {𝓁}
+sketch-impl-HyperLogLogPlus-B-count-corrected-requires generics known =
+  let inv = known.ranges.self-invariant in
+  let p = known.args.self.old.precision in
+  let c0 : known.args.self.old.counts.0 ≡ 2 ^ p = ap (λ t. t.0) inv.sizes in
+  let pw = two-pow-le-two-pow p 18 inv.precise.1 in
+  let dn : elim known.if-is_none.self-registers [ None ↦ ⊤ | Some r ↦ r.count ≡ 2 ^ p ] =
+    elim known.if-is_none.branch [
+      | inl w ↦ rw w.self-registers-is w.settle.ensures.value.2
+      | inr w ↦ rw w.self-registers-is inv.dense
+    ] in
+  let rc : known.in-Some.field-0.count ≡ 2 ^ p = grind_qf only (dn, known.in-Some.is) in
+  (c0 ∙ sym rc, omega only (c0, pw), inv.precise.0, inv.precise.1)
+
+pub sketch-impl-HyperLogLogPlus-B-count-overflow_sub-zeros {𝓁} : sketch-impl-HyperLogLogPlus-B-count-overflow_sub-zeros-goal {𝓁}
+sketch-impl-HyperLogLogPlus-B-count-overflow_sub-zeros generics known =
+  let inv = known.ranges.self-invariant in
+  let p = known.args.self.old.precision in
+  let c1 : known.args.self.old.counts.1 ≡ 2 ^ 24 = ap (λ t. t.1) inv.sizes in
+  let c2 : known.args.self.old.counts.2 ≡ 4 * 2 ^ p / 5 = ap (λ t. t.2) inv.sizes in
+  let sm : known.if-is_none.self-registers ≡ None → length known.if-is_none.self-sparse.buf ≤ known.args.self.old.counts.2 =
+    elim known.if-is_none.branch [
+      | inl w ↦ rw (w.self-registers-is, w.self-sparse-is) w.settle.ensures.value.3
+      | inr w ↦ rw (w.self-registers-is, w.self-sparse-is) inv.small.1
+    ] in
+  let size = known.ranges-if-is_none.self-sparse-invariant.size in
+  omega only (known.count.ensures.value, size, sm known.in-None.is, c1, c2, small-sizes p inv.precise.1)
+
+pub sketch-impl-HyperLogLogPlus-B-insert_hash-returns-clause-content {𝓁} : sketch-impl-HyperLogLogPlus-B-insert_hash-returns-clause-content-goal {𝓁}
+sketch-impl-HyperLogLogPlus-B-insert_hash-returns-clause-content generics known i =
+  let inv = known.ranges.self-invariant in
+  let p = known.args.self.old.precision in
+  let h = known.args.hash in
+  let ix = index-fits p h inv.precise.0 inv.precise.1 known.ranges.hash in
+  elim known.match-registers.branch [
+    | inl way ↦
+        let d : known.match-registers.self-registers ≡ Some way.borrow-registers-in-Some.new =
+          way.self-registers-is ∙ way.end-value in
+        let dp = way.dense_parts-index.ensures.value in
+        let ix2 : way.dense_parts-index.result.0 < 2 ^ p = subst (λ x. x < 2 ^ p) (sym dp.0) ix in
+        rw (known.end-self, d, way.in-Some.is, sym dp.0, sym dp.1)
+          (dense-insert p _ _ i _ _ ix2 way.set_greater.ensures.values)
+    | inr way ↦
+        let c = way.encode_hash-hash_code.result in
+        let ce : c ≡ encoded p h = way.encode_hash-hash_code.ensures.value in
+        let g : gives p i c ≡ cond (eqb i (index p h)) (rank p h) 0 =
+          rw ce (encoded-gives p h i inv.precise.0 inv.precise.1 known.ranges.hash) in
+        let pushed : way.borrow-push.new ≡ known.args.self.old.tmpset ++ [ c ] = way.push.ensures.value in
+        let one = sparse-insert p i (index p h) (rank p h) c known.args.self.old.sparse.buf known.args.self.old.tmpset g in
+        elim way.if-len-counts.branch [
+          | inl w2 ↦
+              let s = w2.settle.ensures.value.4 i in
+              rw (known.end-self, way.self-tmpset-is, way.self-sparse-is, way.self-registers-is, w2.self-tmpset-is,
+                  w2.self-sparse-is, w2.self-registers-is, way.in-None.is) (s ∙ rw pushed one)
+          | inr w2 ↦
+              rw (known.end-self, way.self-tmpset-is, way.self-sparse-is, way.self-registers-is, w2.self-tmpset-is,
+                  w2.self-sparse-is, w2.self-registers-is, way.end-value, way.in-None.is, pushed) one
+        ]
+  ]

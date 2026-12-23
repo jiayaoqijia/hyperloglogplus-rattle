@@ -1,0 +1,259 @@
+-- Copyright 2026 The hyperloglogplus-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- The answers for merging another sketch.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Merge ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    List, None, Some, [], drop, inl, inr, length, refl, ℕ, ⊤, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌++◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌⊎◌
+from Rattle.hyperloglogplus.crate.needs use
+    sketch-impl-HyperLogLogPlus-B-merge-loop-at-in-Some-preserved-goal,
+    sketch-impl-HyperLogLogPlus-B-merge-loop-at-in-Some-smaller-goal,
+    sketch-impl-HyperLogLogPlus-B-merge-loop-at-preserved-goal,
+    sketch-impl-HyperLogLogPlus-B-merge-loop-j-preserved-goal, sketch-impl-HyperLogLogPlus-B-merge-loop-j-in-Some-preserved-goal, sketch-impl-HyperLogLogPlus-B-merge-loop-at-smaller-goal,
+    sketch-impl-HyperLogLogPlus-B-merge-next-hash_code-in-Some-requires-goal,
+    sketch-impl-HyperLogLogPlus-B-merge-next-hash_code-requires-goal,
+    sketch-impl-HyperLogLogPlus-B-merge-overflow_mul-len-goal, sketch-impl-HyperLogLogPlus-B-merge-settle-requires-goal,
+    sketch-impl-HyperLogLogPlus-B-merge-settle-then-is_none-requires-goal
+from Rattle.hyperloglogplus.crate.proofs.Codes use drop-step
+from Rattle.hyperloglogplus.crate.proofs.Sketch use small-sizes
+from Rattle.hyperloglogplus.crate.proofs.Sparse use ahead, varint-nonempty
+from Rattle.hyperloglogplus.specs use
+    Fits, code_index, code_zeros, coded, codes_of, decoded, dense_rank, dif, gives, rank_in, sparse_rank, varint
+from Rattle.hyperloglogplus.crate.proofs.Content use decoded-coded, pass-over, rank_in-append, read-in
+from Rattle.hyperloglogplus.crate.proofs.MergeContent use drop-at
+from RattleGenerated.Prelude use max, Some
+from native.List use get_elem?
+from native.List use length-append, length-drop
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- One code read from the sparse list of the other sketch.
+pub read-one :
+    (buf : List ℕ) (at last : ℕ) (rest : List ℕ) → at < length buf → drop at buf ≡ coded last rest → Fits rest →
+    (c : ℕ) × (more : List ℕ) × (c < 2 ^ 32) × (drop at buf ≡ coded last (c ∷ more))
+      × (drop (at + length (varint (dif last c))) buf ≡ coded c more) × Fits more
+      × (at + length (varint (dif last c)) ≤ length buf) × (at < at + length (varint (dif last c)))
+read-one buf at last rest lt e0 f =
+  let a = ahead buf at last 0 rest lt e0 f in
+  let v = varint (dif last a.0) in
+  let e : drop at buf ≡ v ++ coded a.0 a.1 = a.2 in
+  let size : length (drop at buf) ≡ length (v ++ coded a.0 a.1) = ap length e in
+  ( a.0, a.1, a.3, a.2, drop-step buf v (coded a.0 a.1) at e, a.4
+  , omega only (size, length-drop at buf, length-append v (coded a.0 a.1), lt)
+  , omega only (varint-nonempty (dif last a.0)) )
+
+pub sketch-impl-HyperLogLogPlus-B-merge-next-hash_code-requires {𝓁} : sketch-impl-HyperLogLogPlus-B-merge-next-hash_code-requires-goal {𝓁}
+sketch-impl-HyperLogLogPlus-B-merge-next-hash_code-requires generics known =
+  let inv = known.loop-at.invariant in
+  let lt : known.loop-at.at < length known.args.other.now.sparse.buf =
+    omega only (known.loop-at-test.is, known.len-in-None.ensures.value) in
+  let r = read-one known.args.other.now.sparse.buf known.loop-at.at known.loop-at.last inv.1.0 lt inv.1.1 inv.1.2 in
+  (r.0, r.1, r.2, r.3)
+
+pub sketch-impl-HyperLogLogPlus-B-merge-loop-at-preserved {𝓁} : sketch-impl-HyperLogLogPlus-B-merge-loop-at-preserved-goal {𝓁}
+sketch-impl-HyperLogLogPlus-B-merge-loop-at-preserved generics known =
+  let inv = known.loop-at.invariant in
+  let lt : known.loop-at.at < length known.args.other.now.sparse.buf =
+    omega only (known.loop-at-test.is, known.len-in-None.ensures.value) in
+  let r = read-one known.args.other.now.sparse.buf known.loop-at.at known.loop-at.last inv.1.0 lt inv.1.1 inv.1.2 in
+  let n = known.next-hash_code.ensures.value r.0 r.1 r.2 r.3 in
+  let grow = ap length known.push-in-None.ensures.value ∙ length-append known.loop-at.self-tmpset [ known.next-hash_code.result.0 ] in
+  rw (n.0, n.1)
+    ( r.6, (r.1, r.4, r.5), inv.2, inv.3, inv.4, inv.5, inv.6
+    , omega only (grow, inv.7, r.7)
+    , λ k.
+        let P = known.args.self.old.precision in
+        let buf = known.args.other.now.sparse.buf in
+        let last = known.loop-at.last in
+        let cl : last < 2 ^ 32 = known.ranges-loop-at.last in
+        let d0 : decoded last 0 0 (drop known.loop-at.at buf) ≡ r.0 ∷ r.1 =
+          ap (decoded last 0 0) r.3 ∙ decoded-coded last (r.0 ∷ r.1) cl (r.2, r.5) in
+        let d1 : decoded r.0 0 0 (drop (known.loop-at.at + length (varint (dif last r.0))) buf) ≡ r.1 =
+          ap (decoded r.0 0 0) r.4 ∙ decoded-coded r.0 r.1 r.2 r.5 in
+        let pushed : known.borrow-push-in-None.new ≡ known.loop-at.self-tmpset ++ [ r.0 ] =
+          known.push-in-None.ensures.value ∙ ap (λ c. known.loop-at.self-tmpset ++ [ c ]) n.0 in
+        let e1 : rank_in P k known.borrow-push-in-None.new ≡ max (rank_in P k known.loop-at.self-tmpset) (max (gives P k r.0) 0) =
+          ap (rank_in P k) pushed ∙ rank_in-append P k known.loop-at.self-tmpset [ r.0 ] in
+        let e2 = ap (rank_in P k) d1 in
+        let tot = ap (λ l. max (rank_in P k known.loop-at.self-tmpset) (rank_in P k l)) (sym d0) ∙ inv.8 k in
+        omega only (e1, e2, tot) )
+
+pub sketch-impl-HyperLogLogPlus-B-merge-loop-at-smaller {𝓁} : sketch-impl-HyperLogLogPlus-B-merge-loop-at-smaller-goal {𝓁}
+sketch-impl-HyperLogLogPlus-B-merge-loop-at-smaller generics known =
+  let inv = known.loop-at.invariant in
+  let lt : known.loop-at.at < length known.args.other.now.sparse.buf =
+    omega only (known.loop-at-test.is, known.len-in-None.ensures.value) in
+  let r = read-one known.args.other.now.sparse.buf known.loop-at.at known.loop-at.last inv.1.0 lt inv.1.1 inv.1.2 in
+  let n = known.next-hash_code.ensures.value r.0 r.1 r.2 r.3 in
+  omega only (n.1, r.6, r.7, lt)
+
+pub sketch-impl-HyperLogLogPlus-B-merge-next-hash_code-in-Some-requires {𝓁} : sketch-impl-HyperLogLogPlus-B-merge-next-hash_code-in-Some-requires-goal {𝓁}
+sketch-impl-HyperLogLogPlus-B-merge-next-hash_code-in-Some-requires generics known =
+  let inv = known.loop-at-in-Some.invariant in
+  let lt : known.loop-at-in-Some.at < length known.args.other.now.sparse.buf =
+    omega only (known.loop-at-in-Some-test.is, known.len-in-Some-2.ensures.value) in
+  let r = read-one known.args.other.now.sparse.buf known.loop-at-in-Some.at known.loop-at-in-Some.last inv.1.0 lt inv.1.1 inv.1.2 in
+  (r.0, r.1, r.2, r.3)
+
+pub sketch-impl-HyperLogLogPlus-B-merge-loop-at-in-Some-preserved {𝓁} : sketch-impl-HyperLogLogPlus-B-merge-loop-at-in-Some-preserved-goal {𝓁}
+sketch-impl-HyperLogLogPlus-B-merge-loop-at-in-Some-preserved generics known =
+  let inv = known.loop-at-in-Some.invariant in
+  let lt : known.loop-at-in-Some.at < length known.args.other.now.sparse.buf =
+    omega only (known.loop-at-in-Some-test.is, known.len-in-Some-2.ensures.value) in
+  let r = read-one known.args.other.now.sparse.buf known.loop-at-in-Some.at known.loop-at-in-Some.last inv.1.0 lt inv.1.1 inv.1.2 in
+  let n = known.next-hash_code-in-Some.ensures.value r.0 r.1 r.2 r.3 in
+  rw (n.0, n.1)
+    ( r.6, (r.1, r.4, r.5)
+    , elim known.after-if-index-count-in-Some.branch [
+        | inl w ↦ ap (λ x. x.count) w.registers-is ∙ w.set_greater-then-zeros-lt64.ensures.count ∙ inv.2
+        | inr w ↦ ap (λ x. x.count) w.registers-is ∙ inv.2
+      ]
+    , λ k.
+        let P = known.args.self.old.precision in
+        let si = known.ranges.self-invariant in
+        let buf = known.args.other.now.sparse.buf in
+        let last = known.loop-at-in-Some.last in
+        let pe : known.args.other.now.precision ≡ P = sym known.if-precision-precision.is in
+        let cnt : known.count-in-Some.result ≡ 2 ^ P =
+          known.count-in-Some.ensures.value ∙ inv.2 ∙ known.loop-j-in-Some.invariant.1
+            ∙ grind_qf only (si.dense, known.in-Some.is) in
+        let parts = known.decode_hash-zeros-in-Some.ensures.parts in
+        let ez : known.decode_hash-zeros-in-Some.result.0 ≡ code_zeros P r.0 = rw (pe, n.0) at parts.0 in
+        let ex : known.decode_hash-zeros-in-Some.result.1 ≡ code_index P r.0 = rw (pe, n.0) at parts.1 in
+        let old = known.loop-at-in-Some.registers.buf in
+        let step : dense_rank P known.after-if-index-count-in-Some.registers.buf k ≡ max (dense_rank P old k) (gives P k r.0) =
+          elim known.after-if-index-count-in-Some.branch [
+            | inl w ↦
+                let ix : known.decode_hash-zeros-in-Some.result.1 < 2 ^ P = rw cnt at w.if-index-count-in-Some.is in
+                ap (λ x. dense_rank P x.buf k) w.registers-is
+                  ∙ read-in P r.0 k _ _ old _ ez ex ix w.if-zeros-lt64-then-index-count.is
+                      w.set_greater-then-zeros-lt64.ensures.values
+            | inr w ↦
+                let miss : (code_index P r.0 < 2 ^ P) × (code_zeros P r.0 < 64) → ⊥ = λ both.
+                  elim w.not-then-index-count-in-Some.branch [
+                    | inl u ↦ absurd (omega only (u.if-index-count-in-Some.is, ex, cnt, both.0))
+                    | inr u ↦ absurd (omega only (u.if-zeros-lt64-then-index-count.is, ez, both.1))
+                  ] in
+                ap (λ x. dense_rank P x.buf k) w.registers-is ∙ pass-over P r.0 k old miss
+          ] in
+        let cl : last < 2 ^ 32 = known.ranges-loop-at-in-Some.last in
+        let d0 : decoded last 0 0 (drop known.loop-at-in-Some.at buf) ≡ r.0 ∷ r.1 =
+          ap (decoded last 0 0) r.3 ∙ decoded-coded last (r.0 ∷ r.1) cl (r.2, r.5) in
+        let d1 : decoded r.0 0 0 (drop (known.loop-at-in-Some.at + length (varint (dif last r.0))) buf) ≡ r.1 =
+          ap (decoded r.0 0 0) r.4 ∙ decoded-coded r.0 r.1 r.2 r.5 in
+        let e2 = ap (rank_in P k) d1 in
+        let tot = ap (λ l. max (dense_rank P old k) (rank_in P k l)) (sym d0) ∙ inv.3 k in
+        omega only (step, e2, tot) )
+
+pub sketch-impl-HyperLogLogPlus-B-merge-loop-at-in-Some-smaller {𝓁} : sketch-impl-HyperLogLogPlus-B-merge-loop-at-in-Some-smaller-goal {𝓁}
+sketch-impl-HyperLogLogPlus-B-merge-loop-at-in-Some-smaller generics known =
+  let inv = known.loop-at-in-Some.invariant in
+  let lt : known.loop-at-in-Some.at < length known.args.other.now.sparse.buf =
+    omega only (known.loop-at-in-Some-test.is, known.len-in-Some-2.ensures.value) in
+  let r = read-one known.args.other.now.sparse.buf known.loop-at-in-Some.at known.loop-at-in-Some.last inv.1.0 lt inv.1.1 inv.1.2 in
+  let n = known.next-hash_code-in-Some.ensures.value r.0 r.1 r.2 r.3 in
+  omega only (n.1, r.6, r.7, lt)
+
+-- The pending codes of both sketches and the sparse list of the other stay below 2^20.
+pub sketch-impl-HyperLogLogPlus-B-merge-overflow_mul-len {𝓁} : sketch-impl-HyperLogLogPlus-B-merge-overflow_mul-len-goal {𝓁}
+sketch-impl-HyperLogLogPlus-B-merge-overflow_mul-len generics known =
+  let L = known.loop-at.invariant in
+  let si = known.ranges.self-invariant in
+  let oi = known.ranges.other-invariant in
+  let ps = known.args.self.old.precision in
+  let po = known.args.other.now.precision in
+  let sc2 : known.args.self.old.counts.2 ≡ 4 * 2 ^ ps / 5 = ap (λ t. t.2) si.sizes in
+  let oc2 : known.args.other.now.counts.2 ≡ 4 * 2 ^ po / 5 = ap (λ t. t.2) oi.sizes in
+  rw known.wide_words.address_space
+    (omega only (known.len-in-None-2.ensures.value, L.7, L.0, si.small.0, sc2, small-sizes ps si.precise.1, oi.small.0, oc2,
+      small-sizes po oi.precise.1, oi.small.1 known.in-None.is))
+
+pub sketch-impl-HyperLogLogPlus-B-merge-settle-requires {𝓁} : sketch-impl-HyperLogLogPlus-B-merge-settle-requires-goal {𝓁}
+sketch-impl-HyperLogLogPlus-B-merge-settle-requires generics known =
+  let L = known.loop-at.invariant in
+  let si = known.ranges.self-invariant in
+  let oi = known.ranges.other-invariant in
+  let ps = known.args.self.old.precision in
+  let po = known.args.other.now.precision in
+  let sc2 : known.args.self.old.counts.2 ≡ 4 * 2 ^ ps / 5 = ap (λ t. t.2) si.sizes in
+  let oc2 : known.args.other.now.counts.2 ≡ 4 * 2 ^ po / 5 = ap (λ t. t.2) oi.sizes in
+  ( si.precise.0, si.precise.1, si.sizes, L.6 ∙ known.in-None-registers.is, si.codes
+  , omega only (L.7, L.0, si.small.0, sc2, small-sizes ps si.precise.1, oi.small.0, oc2, small-sizes po oi.precise.1,
+      oi.small.1 known.in-None.is)
+  , si.small.1 known.in-None-registers.is )
+
+pub sketch-impl-HyperLogLogPlus-B-merge-settle-then-is_none-requires {𝓁} : sketch-impl-HyperLogLogPlus-B-merge-settle-then-is_none-requires-goal {𝓁}
+sketch-impl-HyperLogLogPlus-B-merge-settle-then-is_none-requires generics known =
+  let si = known.ranges.self-invariant in
+  let ps = known.args.self.old.precision in
+  let sc2 : known.args.self.old.counts.2 ≡ 4 * 2 ^ ps / 5 = ap (λ t. t.2) si.sizes in
+  let none : known.args.self.old.registers ≡ None = grind_qf only (known.is_none.ensures.value, known.if-is_none.is) in
+  (si.precise.0, si.precise.1, si.sizes, none, si.codes, omega only (si.small.0, sc2, small-sizes ps si.precise.1), si.small.1 none)
+
+pub sketch-impl-HyperLogLogPlus-B-merge-loop-j-preserved {𝓁} : sketch-impl-HyperLogLogPlus-B-merge-loop-j-preserved-goal {𝓁}
+sketch-impl-HyperLogLogPlus-B-merge-loop-j-preserved generics known =
+  let inv = known.loop-j.invariant in
+  let P = known.args.self.old.precision in
+  let T = known.args.other.now.tmpset in
+  let j = known.loop-j.j in
+  let x = known.element-value.value in
+  let dr : known.deref.result.now ≡ T = known.deref.ensures.value in
+  let el : get_elem? T j ≡ Some x = subst (λ l. get_elem? l j ≡ Some x) dr known.element-value.is in
+  let jj : known.j.result ≡ suc j = omega only (known.j.is) in
+  let lt : j < length T = omega only (known.loop-j-test.is, known.len.ensures.value) in
+  let d = drop-at T j x el in
+  let pushed : known.borrow-push.new ≡ known.loop-j.self-tmpset ++ [ x ] = known.push.ensures.value in
+  let grow = ap length pushed ∙ length-append known.loop-j.self-tmpset [ x ] in
+  ( omega only (jj, lt), refl, refl, refl, refl, inv.5, omega only (grow, inv.6, jj)
+  , λ k.
+      let e1 : rank_in P k known.borrow-push.new ≡ max (rank_in P k known.loop-j.self-tmpset) (max (gives P k x) 0) =
+        ap (rank_in P k) pushed ∙ rank_in-append P k known.loop-j.self-tmpset [ x ] in
+      let e2 : rank_in P k (drop j T) ≡ max (gives P k x) (rank_in P k (drop (suc j) T)) = ap (rank_in P k) d in
+      let e3 : rank_in P k (drop known.j.result T) ≡ rank_in P k (drop (suc j) T) = ap (λ m. rank_in P k (drop m T)) jj in
+      omega only (e1, e2, e3, inv.7 k) )
+
+pub sketch-impl-HyperLogLogPlus-B-merge-loop-j-in-Some-preserved {𝓁} : sketch-impl-HyperLogLogPlus-B-merge-loop-j-in-Some-preserved-goal {𝓁}
+sketch-impl-HyperLogLogPlus-B-merge-loop-j-in-Some-preserved generics known =
+  let inv = known.loop-j-in-Some.invariant in
+  let P = known.args.self.old.precision in
+  let si = known.ranges.self-invariant in
+  let T = known.args.other.now.tmpset in
+  let j = known.loop-j-in-Some.j in
+  let x = known.element-value.value in
+  let dr : known.deref-in-Some.result.now ≡ T = known.deref-in-Some.ensures.value in
+  let el : get_elem? T j ≡ Some x = subst (λ l. get_elem? l j ≡ Some x) dr known.element-value.is in
+  let jj : known.j.result ≡ suc j = omega only (known.j.is) in
+  let lt : j < length T = omega only (known.loop-j-in-Some-test.is, known.len-in-Some.ensures.value) in
+  let d = drop-at T j x el in
+  let pe : known.args.other.now.precision ≡ P = sym known.if-precision-precision.is in
+  let cnt : known.count.result ≡ 2 ^ P = known.count.ensures.value ∙ inv.1 ∙ grind_qf only (si.dense, known.in-Some.is) in
+  let parts = known.decode_hash-zeros.ensures.parts in
+  let ez : known.decode_hash-zeros.result.0 ≡ code_zeros P x = rw pe at parts.0 in
+  let ex : known.decode_hash-zeros.result.1 ≡ code_index P x = rw pe at parts.1 in
+  let old = known.loop-j-in-Some.registers.buf in
+  ( omega only (jj, lt)
+  , elim known.after-if-index-count.branch [
+      | inl w ↦ ap (λ y. y.count) w.registers-is ∙ w.set_greater.ensures.count ∙ inv.1
+      | inr w ↦ ap (λ y. y.count) w.registers-is ∙ inv.1
+    ]
+  , λ k.
+      let step : dense_rank P known.after-if-index-count.registers.buf k ≡ max (dense_rank P old k) (gives P k x) =
+        elim known.after-if-index-count.branch [
+          | inl w ↦
+              let ix : known.decode_hash-zeros.result.1 < 2 ^ P = rw cnt at w.if-index-count.is in
+              ap (λ y. dense_rank P y.buf k) w.registers-is
+                ∙ read-in P x k _ _ old _ ez ex ix w.if-zeros-lt64.is w.set_greater.ensures.values
+          | inr w ↦
+              let miss : (code_index P x < 2 ^ P) × (code_zeros P x < 64) → ⊥ = λ both.
+                elim w.not-then-index-count.branch [
+                  | inl u ↦ absurd (omega only (u.if-index-count.is, ex, cnt, both.0))
+                  | inr u ↦ absurd (omega only (u.if-zeros-lt64.is, ez, both.1))
+                ] in
+              ap (λ y. dense_rank P y.buf k) w.registers-is ∙ pass-over P x k old miss
+        ] in
+      let e2 : rank_in P k (drop j T) ≡ max (gives P k x) (rank_in P k (drop (suc j) T)) = ap (rank_in P k) d in
+      let e3 : rank_in P k (drop known.j.result T) ≡ rank_in P k (drop (suc j) T) = ap (λ m. rank_in P k (drop m T)) jj in
+      omega only (step, e2, e3, inv.2 k) )

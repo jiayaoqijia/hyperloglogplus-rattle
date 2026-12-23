@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="hyperloglogplus-rattle: registers of different heights, as a sketch holds them, above a check mark">
+  <rect width="128" height="128" rx="28" fill="#16213a"/>
+  <path d="M18 76 H110" fill="none" stroke="#4f6fa8" stroke-width="3" stroke-linecap="round"/>
+  <g fill="#7fa7ff">
+    <rect x="22" y="52" width="9" height="24" rx="2"/>
+    <rect x="35" y="36" width="9" height="40" rx="2"/>
+    <rect x="48" y="60" width="9" height="16" rx="2"/>
+    <rect x="61" y="28" width="9" height="48" rx="2"/>
+    <rect x="74" y="56" width="9" height="20" rx="2"/>
+    <rect x="87" y="44" width="9" height="32" rx="2"/>
+    <rect x="100" y="64" width="6" height="12" rx="2"/>
+  </g>
+  <path d="M50 98 L60 108 L79 87" fill="none" stroke="#5fe3a1" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

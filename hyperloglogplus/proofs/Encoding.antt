@@ -1,0 +1,161 @@
+-- Copyright 2026 The hyperloglogplus-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- The answers for the varint list.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Encoding ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    List, Some, [], bit_and, bit_or, inl, inr, length, refl, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌++◌, ◌∷◌, ◌≡◌,
+    ◌≢◌, ◌≤◌, ◌⊎◌
+from Rattle.hyperloglogplus.crate.needs use
+    encoding-impl-DifIntVec-next-in_bounds-value-2-goal, encoding-impl-DifIntVec-next-in_bounds-value-3-goal,
+    encoding-impl-DifIntVec-next-in_bounds-value-goal, encoding-impl-DifIntVec-next-loop-self-preserved-goal,
+    encoding-impl-DifIntVec-next-returns-goal,
+    encoding-impl-DifIntVec-push-loop-dif-preserved-goal, encoding-impl-DifIntVec-push-returns-clause-bytes-goal
+from Rattle.hyperloglogplus.crate.proofs.Varint use
+    byte-at, high-bits, last-byte, last-val, len-at, step, step-val, top-bit, top-byte
+from Rattle.hyperloglogplus.specs use At, coded, dif, varint
+from RattleGenerated.Prelude use None, Option, drop, cond, ltb
+from native.Bits use bit_and-two-pow-sub-one
+from native.List use get_elem?, get_or, get_elem?-eq-get_or, get_or-append, get_or-drop, length-append, length-drop, lengths
+from std.List use append_assoc
+from std.Path use ap, subst, sym, ◌∙◌
+
+pub encoding-impl-DifIntVec-push-loop-dif-preserved {𝓁} : encoding-impl-DifIntVec-push-loop-dif-preserved-goal {𝓁}
+encoding-impl-DifIntVec-push-loop-dif-preserved known =
+  let inv = known.loop-dif.invariant in
+  let d = known.loop-dif.dif in
+  let fits : d < 2 ^ 32 = known.ranges-loop-dif.dif in
+  let big : 128 ≤ d = let h = high-bits d fits in omega only (h, known.loop-dif-test.is) in
+  let byte = top-byte d in
+  let s = step d fits big in
+  let nb : known.borrow-push.new ≡ known.loop-dif.self-buf ++ [ d % 128 + 128 ] =
+    rw (← byte) known.push.ensures.value in
+  let next : known.dif.result ≡ d / 128 = known.dif.is in
+  let goal0 = subst (λ t. known.loop-dif.self-buf ++ t ≡ known.args.self.old.buf ++ varint (dif known.args.self.old.last known.args.val)) s inv.0 in
+  ( rw (nb, next, append_assoc) goal0
+  , inv.1
+  , inv.2
+  , rw nb (grind (inv.3, lengths)) )
+
+pub encoding-impl-DifIntVec-push-returns-clause-bytes {𝓁} : encoding-impl-DifIntVec-push-returns-clause-bytes-goal {𝓁}
+encoding-impl-DifIntVec-push-returns-clause-bytes known =
+  let inv = known.loop-dif.invariant in
+  let d = known.loop-dif.dif in
+  let fits : d < 2 ^ 32 = known.ranges-loop-dif.dif in
+  let small : d < 128 = let h = high-bits d fits in omega only (h, known.loop-dif-test.is) in
+  let low : bit_and d 127 ≡ d = bit_and-two-pow-sub-one 7 d ∙ omega only (small) in
+  ap (λ s. s.buf) known.end-self ∙ known.push-2.ensures.value ∙ ap (λ x. known.loop-dif.self-buf ++ [ x ]) low
+    ∙ subst (λ t. known.loop-dif.self-buf ++ t ≡ known.args.self.old.buf ++ varint (dif known.args.self.old.last known.args.val))
+        (last-byte d small) inv.0
+
+unsome : Option ℕ → ℕ
+unsome None = 0
+unsome (Some v) = v
+
+pub some-inj : (a b : ℕ) → Some a ≡ Some b → a ≡ b
+unfolding unsome
+some-inj a b p = ap unsome p
+
+pub bound-at : (buf l r : List ℕ) (k i : ℕ) → drop k buf ≡ l ++ r → i < length l → k + i < length buf
+bound-at buf l r k i e lt =
+  let a : length (drop k buf) ≡ length (l ++ r) = ap length e in
+  omega only (a, length-drop k buf, length-append l r, lt)
+
+pub elem-at :
+    (buf l r : List ℕ) (k i : ℕ) → drop k buf ≡ l ++ r → i < length l → get_elem? buf (k + i) ≡ Some (get_or l i 0)
+elem-at buf l r k i e lt =
+  get_elem?-eq-get_or buf 0 (bound-at buf l r k i e lt)
+    ∙ ap Some (sym (get_or-drop k buf i 0) ∙ ap (λ m. get_or m i 0) e ∙ get_or-append l r 0 i lt)
+
+-- Where the decoder stands: byte i of the varint of the difference is in the list.
+pub byte-in :
+    (buf : List ℕ) (k last i x : ℕ) (xs : List ℕ) → x < 2 ^ 32 → drop k buf ≡ coded last (x ∷ xs) → i ≤ 4 →
+    (i ≡ 0) ⊎ (2 ^ (7 * i) ≤ dif last x) →
+    (k + i < length buf)
+      × (get_elem? buf (k + i)
+          ≡ Some (cond (ltb (dif last x / 2 ^ (7 * i)) 128) (dif last x / 2 ^ (7 * i)) (dif last x / 2 ^ (7 * i) % 128 + 128)))
+byte-in buf k last i x xs fits e0 le before =
+  let d = dif last x in
+  let dfits : d < 2 ^ 32 = omega in
+  let e : drop k buf ≡ varint d ++ coded x xs = e0 in
+  let b = byte-at d i dfits le before in
+  (bound-at buf (varint d) (coded x xs) k i e b.0, elem-at buf (varint d) (coded x xs) k i e b.0 ∙ ap Some b.1)
+
+pub encoding-impl-DifIntVec-next-in_bounds-value {𝓁} : encoding-impl-DifIntVec-next-in_bounds-value-goal {𝓁}
+encoding-impl-DifIntVec-next-in_bounds-value known =
+  let inv = known.loop-self.invariant in
+  let a = inv.0 in
+  let f = inv.1 a.0 a.1 a.2 a.3 in
+  let b = byte-in known.args.self.now.buf known.args.index known.args.last known.loop-self.i a.0 a.1 a.2 a.3 f.1 f.2 in
+  rw known.deref.ensures.value b.0
+
+pub encoding-impl-DifIntVec-next-in_bounds-value-2 {𝓁} : encoding-impl-DifIntVec-next-in_bounds-value-2-goal {𝓁}
+encoding-impl-DifIntVec-next-in_bounds-value-2 known =
+  let inv = known.loop-self.invariant in
+  let a = inv.0 in
+  let f = inv.1 a.0 a.1 a.2 a.3 in
+  let b = byte-in known.args.self.now.buf known.args.index known.args.last known.loop-self.i a.0 a.1 a.2 a.3 f.1 f.2 in
+  rw known.deref-2.ensures.value b.0
+
+pub encoding-impl-DifIntVec-next-in_bounds-value-3 {𝓁} : encoding-impl-DifIntVec-next-in_bounds-value-3-goal {𝓁}
+encoding-impl-DifIntVec-next-in_bounds-value-3 known =
+  let inv = known.loop-self.invariant in
+  let a = inv.0 in
+  let f = inv.1 a.0 a.1 a.2 a.3 in
+  let b = byte-in known.args.self.now.buf known.args.index known.args.last known.loop-self.i a.0 a.1 a.2 a.3 f.1 f.2 in
+  rw known.deref-3.ensures.value b.0
+
+pub encoding-impl-DifIntVec-next-loop-self-preserved {𝓁} : encoding-impl-DifIntVec-next-loop-self-preserved-goal {𝓁}
+encoding-impl-DifIntVec-next-loop-self-preserved known =
+  let inv = known.loop-self.invariant in
+  let buf = known.args.self.now.buf in
+  let k = known.args.index in
+  let i = known.loop-self.i in
+  (inv.0, λ x xs fits e.
+    let f = inv.1 x xs fits e in
+    let d = dif known.args.last x in
+    let dfits : d < 2 ^ 32 = omega in
+    let b = byte-in buf k known.args.last i x xs fits e f.1 f.2 in
+    let g1 = subst (λ l. get_elem? l (k + i) ≡ Some known.element-value.value) known.deref.ensures.value known.element-value.is in
+    let g2 = subst (λ l. get_elem? l (k + i) ≡ Some known.element-value-2.value) known.deref-2.ensures.value known.element-value-2.is in
+    let v1 = some-inj _ _ (sym g1 ∙ b.1) in
+    let v2 = some-inj _ _ (sym g2 ∙ b.1) in
+    let big : 128 ≤ known.element-value.value =
+      elim (top-bit known.element-value.value (omega only (known.ranges-value.value))) [
+        | inl lo ↦ absurd (known.loop-self-test.is lo.1)
+        | inr hi ↦ hi.0
+      ] in
+    let sv = step-val known.loop-self.val i d known.element-value-2.value dfits f.1 f.0 v2 (omega only (big, v1, v2)) in
+    let next : suc i ≡ known.i.result = omega only (known.i.is) in
+    ( known.val.is ∙ sv.0 ∙ ap (λ n. d % 2 ^ (7 * n)) next
+    , omega only (sv.2, next)
+    , inr (subst (λ n. 2 ^ (7 * n) ≤ d) next sv.1) ))
+
+pub encoding-impl-DifIntVec-next-returns {𝓁} : encoding-impl-DifIntVec-next-returns-goal {𝓁}
+encoding-impl-DifIntVec-next-returns known x xs fits e =
+  let inv = known.loop-self.invariant in
+  let buf = known.args.self.now.buf in
+  let k = known.args.index in
+  let i = known.loop-self.i in
+  let f = inv.1 x xs fits e in
+  let d = dif known.args.last x in
+  let dfits : d < 2 ^ 32 = omega in
+  let b = byte-in buf k known.args.last i x xs fits e f.1 f.2 in
+  let g1 = subst (λ l. get_elem? l (k + i) ≡ Some known.element-value.value) known.deref.ensures.value known.element-value.is in
+  let g2 = subst (λ l. get_elem? l (k + i) ≡ Some known.element-value-2.value) known.deref-3.ensures.value known.element-value-2.is in
+  let v1 = some-inj _ _ (sym g1 ∙ b.1) in
+  let v2 = some-inj _ _ (sym g2 ∙ b.1) in
+  let small : known.element-value.value < 128 =
+    elim (top-bit known.element-value.value (omega only (known.ranges-value.value))) [
+      | inl lo ↦ lo.0
+      | inr hi ↦ absurd (omega only (hi.1, known.loop-self-test.is))
+    ] in
+  let lv = last-val known.loop-self.val i d known.element-value-2.value dfits f.1 f.0 v2 (omega only (small, v1, v2)) in
+  let len = len-at d i dfits f.1 f.2 lv.1 in
+  let whole : known.val.result ≡ d = known.val.is ∙ lv.0 in
+  let w = known.wrapping_add.ensures in
+  (grind (whole, w.low_bits, w.at_most, known.wrapping_add.range, fits), omega only (len))

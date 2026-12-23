@@ -1,0 +1,12 @@
+{
+  "name": "hyperloglogplus-rattle",
+  "version": "0.1.0",
+  "description": "Use hyperloglogplus-rattle, HyperLogLog++ for Rattle: an estimate of the distinct items in a stream, with sparse and dense forms, merging of sketches, and proofs that the sparse code of each hash gives back its register and rank.",
+  "author": {
+    "name": "jiayaoqijia",
+    "url": "https://github.com/jiayaoqijia"
+  },
+  "license": "GPL-3.0-only",
+  "homepage": "https://github.com/jiayaoqijia/hyperloglogplus-rattle",
+  "repository": "https://github.com/jiayaoqijia/hyperloglogplus-rattle"
+}

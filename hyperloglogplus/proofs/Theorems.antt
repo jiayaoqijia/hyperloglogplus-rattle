@@ -1,0 +1,41 @@
+-- Copyright 2026 The hyperloglogplus-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- What follows from the contracts: a sketch depends only on the set of hashes that it was given, and a merge gives
+-- the sketch of both sets together.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Theorems ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use List, [], cond, eqb, max, refl, ℕ, ◌++◌, ◌∷◌, ◌≡◌
+from Rattle.hyperloglogplus.specs use added, index, rank, sketch_of
+from std.List use Permᴰ
+use std.List.Permᴰ
+from std.Path use ap, sym, ◌∙◌
+
+-- Two hashes may come in either order.
+pub added-swap : (p a b : ℕ) (f : ℕ → ℕ) (i : ℕ) → added p a (added p b f) i ≡ added p b (added p a f) i
+added-swap p a b f i = grind
+
+-- A hash that comes again changes nothing.
+pub added-again : (p a : ℕ) (f : ℕ → ℕ) (i : ℕ) → added p a (added p a f) i ≡ added p a f i
+added-again p a f i = grind
+
+-- The sketch of two lists one after the other is the greater of their sketches, register by register.
+pub sketch_of-append : (p : ℕ) (xs ys : List ℕ) (i : ℕ) → sketch_of p (xs ++ ys) i ≡ max (sketch_of p xs i) (sketch_of p ys i)
+sketch_of-append p [] ys i = grind
+sketch_of-append p (x ∷ xs) ys i =
+  let ih : (k : ℕ) → sketch_of p (xs ++ ys) k ≡ max (sketch_of p xs k) (sketch_of p ys k) = λ k. sketch_of-append p xs ys k in
+  grind (ih i)
+
+-- So the order of the hashes doesn't matter.
+pub sketch_of-moves : (p : ℕ) {xs ys : List ℕ} → Permᴰ xs ys → (i : ℕ) → sketch_of p xs i ≡ sketch_of p ys i
+sketch_of-moves p Permᴰ.nil i = refl
+sketch_of-moves p (Permᴰ.cons e q) i = rw e (grind (sketch_of-moves p q i))
+sketch_of-moves p (Permᴰ.swap e1 e2) i = rw (e1, e2) (grind)
+sketch_of-moves p (Permᴰ.trans q r) i = sketch_of-moves p q i ∙ sketch_of-moves p r i
+
+-- And a hash that comes twice counts once.
+pub sketch_of-again : (p h : ℕ) (hs : List ℕ) (i : ℕ) → sketch_of p (h ∷ h ∷ hs) i ≡ sketch_of p (h ∷ hs) i
+sketch_of-again p h hs i = added-again p h (sketch_of p hs) i

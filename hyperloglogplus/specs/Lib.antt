@@ -1,0 +1,140 @@
+-- Copyright 2026 The hyperloglogplus-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- What the sketch holds.
+
+from Prim.Native.Nat use log2, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from native.Bool use eqb, ltb
+from RattleGenerated.Prelude use bit_and, max
+from native.List use drop, get_or, length
+from std.Bool use cond
+from std.List use List, [], ◌++◌, ◌∷◌
+from RattleGenerated.Prelude use ⊤
+from std.Path use ◌≡◌
+
+-- The words that hold `count` registers, five to a word.
+abbrev pub words_for : ℕ → ℕ
+words_for count = (count + 4) / 5
+
+-- Register `i`: bits 6r to 6r + 5 of word i / 5, where r = i % 5.
+abbrev pub field : List ℕ → ℕ → ℕ
+field words i = get_or words (i / 5) 0 / 2 ^ ((i % 5) * 6) % 64
+
+-- How many of the `n` registers from `start` on are 0.
+abbrev pub zeros_in : List ℕ → ℕ → ℕ → ℕ
+zeros_in words start zero = 0
+zeros_in words start (suc n) = cond (eqb (field words start) 0) 1 0 + zeros_in words (suc start) n
+
+-- The varint encoding of a number below 2^35: seven bits a byte, the lowest first, and the top bit of each byte but
+-- the last set.
+abbrev pub varint_in : ℕ → ℕ → List ℕ
+varint_in zero v = [ v ]
+varint_in (suc fuel) v = cond (ltb v 128) [ v ] ((v % 128 + 128) ∷ varint_in fuel (v / 128))
+
+abbrev pub varint : ℕ → List ℕ
+varint v = varint_in 4 v
+
+-- The difference of two numbers of 32 bits, as `wrapping_sub` gives it.
+abbrev pub dif : ℕ → ℕ → ℕ
+dif last x = (x + 4294967296 - last) % 4294967296
+
+-- The bytes of a list of numbers after `last`.
+abbrev pub coded : ℕ → List ℕ → List ℕ
+coded last [] = []
+coded last (x ∷ xs) = varint (dif last x) ++ coded x xs
+
+-- Byte `index` starts a number after `last`.
+abbrev pub At : List ℕ → ℕ → ℕ → Type 0
+At buf index last = (x : ℕ) × (xs : List ℕ) × (x < 2 ^ 32) × (drop index buf ≡ coded last (x ∷ xs))
+
+-- The register of a hash at precision p: its top p bits.
+abbrev pub index : ℕ → ℕ → ℕ
+index p h = h / 2 ^ (64 - p)
+
+-- One more than the number of zeros that lead the `w` low bits `low`.
+abbrev pub rank_of : ℕ → ℕ → ℕ
+rank_of w low = cond (eqb low 0) (w + 1) (w - log2 low)
+
+-- The rank of a hash at precision p, from the bits below the register's.
+abbrev pub rank : ℕ → ℕ → ℕ
+rank p h = rank_of (64 - p) (h % 2 ^ (64 - p))
+
+-- The sparse code of a hash: its top 25 bits, and the rank at precision 25 when the bits from p to 25 are 0, since
+-- that rank can't be told from the 25 bits then.
+abbrev pub encoded : ℕ → ℕ → ℕ
+encoded p h = cond (eqb (h / 2 ^ 39 % 2 ^ (25 - p)) 0) (h / 2 ^ 39 * 128 + rank 25 h * 2 + 1) (h / 2 ^ 39 * 2)
+
+-- A code of the sparse sketch.
+abbrev pub IsCode : ℕ → ℕ → Type 0
+IsCode p c = (h : ℕ) × (h < 2 ^ 64) × (c ≡ encoded p h)
+
+-- Numbers of 32 bits, as the codes are.
+abbrev pub Fits : List ℕ → Type 0
+Fits [] = ⊤
+Fits (c ∷ cs) = (c < 2 ^ 32) × Fits cs
+
+abbrev pub last_of : ℕ → List ℕ → ℕ
+last_of last [] = last
+last_of last (x ∷ xs) = last_of x xs
+
+-- The sparse list holds codes, in the bytes of `coded`.
+abbrev pub Codes : ℕ → List ℕ → Type 0
+Codes last buf = (cs : List ℕ) × (buf ≡ coded 0 cs) × (last ≡ last_of 0 cs) × Fits cs
+
+
+-- What a sketch holds: for each register, the greatest rank of the values added to it.
+
+-- The leading zeros of a number of `w` bits.
+abbrev pub lz : ℕ → ℕ → ℕ
+lz w n = cond (eqb n 0) w (w - 1 - log2 n)
+
+-- The rank that `decode_hash` reads from a code at precision p, and the register that it names.
+abbrev pub code_zeros : ℕ → ℕ → ℕ
+code_zeros p c = cond (eqb (bit_and c 1) 1) (c * 2 ^ 25 % 2 ^ 32 / 2 ^ 26 + (25 - p)) (lz 32 (c * 2 ^ (6 + p) % 2 ^ 32) + 1)
+
+abbrev pub code_index : ℕ → ℕ → ℕ
+code_index p c = cond (eqb (bit_and c 1) 1) (c / 2 ^ (32 - p)) (c * 2 ^ 6 % 2 ^ 32 / 2 ^ (32 - p))
+
+-- The rank that a code gives its register: 0 if that register or rank can't be, as `to_registers` passes it over.
+abbrev pub code_rank : ℕ → ℕ → ℕ
+code_rank p c = cond (ltb (code_index p c) (2 ^ p)) (cond (ltb (code_zeros p c) 64) (code_zeros p c) 0) 0
+
+-- What a code gives register i.
+abbrev pub gives : ℕ → ℕ → ℕ → ℕ
+gives p i c = cond (eqb (code_index p c) i) (code_rank p c) 0
+
+-- The greatest rank that a list of codes gives register i, 0 if none.
+abbrev pub rank_in : ℕ → ℕ → List ℕ → ℕ
+rank_in p i [] = 0
+rank_in p i (c ∷ cs) = max (gives p i c) (rank_in p i cs)
+
+-- The numbers in the bytes of `coded`, after `last`: `acc` is what was read of a number, whose next byte starts at
+-- bit k.
+abbrev pub decoded : ℕ → ℕ → ℕ → List ℕ → List ℕ
+decoded last acc k [] = []
+decoded last acc k (b ∷ bs) =
+  cond (ltb b 128)
+    ((last + acc + b * 2 ^ k) % 2 ^ 32 ∷ decoded ((last + acc + b * 2 ^ k) % 2 ^ 32) 0 0 bs)
+    (decoded last (acc + (b - 128) * 2 ^ k) (k + 7) bs)
+
+-- The codes of the sparse list.
+abbrev pub codes_of : List ℕ → List ℕ
+codes_of buf = decoded 0 0 0 buf
+
+-- Register i of the sparse form: the greatest rank of the codes in the list and of those that wait.
+abbrev pub sparse_rank : ℕ → List ℕ → List ℕ → ℕ → ℕ
+sparse_rank p buf set i = max (rank_in p i (codes_of buf)) (rank_in p i set)
+
+-- Register i of the dense form, 0 past the 2^p registers.
+abbrev pub dense_rank : ℕ → List ℕ → ℕ → ℕ
+dense_rank p words i = cond (ltb i (2 ^ p)) (field words i) 0
+
+-- The content after a hash is added, as `insert_hash` says: its register keeps the greater of its rank and the
+-- hash's.
+abbrev pub added : ℕ → ℕ → (ℕ → ℕ) → ℕ → ℕ
+added p h f i = cond (eqb i (index p h)) (max (f i) (rank p h)) (f i)
+
+-- The content of a sketch that `new` made and that was then given these hashes, the last one first.
+abbrev pub sketch_of : ℕ → List ℕ → ℕ → ℕ
+sketch_of p [] i = 0
+sketch_of p (h ∷ hs) i = added p h (sketch_of p hs) i

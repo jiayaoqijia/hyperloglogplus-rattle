@@ -1,0 +1,18 @@
+// Copyright 2026 The hyperloglogplus-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! HyperLogLog++: the number of distinct values in a stream, estimated from a sketch of a few kilobytes.
+//!
+//! It does what `HyperLogLogPlus` of the Rust crate `hyperloglogplus` does.
+
+#![targets("x86_64-linux")]
+#![total]
+
+mod constants;
+mod encoding;
+mod estimate;
+mod registers;
+mod sketch;
+
+pub use registers::RegistersPlus;
+pub use sketch::{decode_hash, dense_parts, encode_hash, HyperLogLogError, HyperLogLogPlus};

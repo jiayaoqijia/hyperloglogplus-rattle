@@ -1,0 +1,166 @@
+-- Copyright 2026 The hyperloglogplus-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- The varint encoding: one byte at a time.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from RattleGenerated.Prelude use List, [], bit_and, bit_or, ◌++◌, ◌∷◌
+from Rattle.hyperloglogplus.crate.proofs.Words use and-shifted
+from Rattle.hyperloglogplus.specs use varint, varint_in
+from native.List use get_or, length
+from RattleGenerated.Prelude use inl, inr, ◌⊎◌
+from native.Bits use
+    bit_and-bit_not-add, bit_and-le_right, bit_and-two-pow-sub-one, bit_and_comm, bit_not_of_lt, bit_or-add-bit_and,
+    mul-two-pow-bit_and
+from native.Bool use ltb
+from RattleGenerated.Prelude use false, true
+from std.Bool use cond
+from std.List use append_assoc
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- More fuel changes nothing once there is enough.
+pub fuel : (f v : ℕ) → v < 128 ^ suc f → varint_in f v ≡ varint_in (suc f) v
+fuel zero v small = grind
+fuel (suc f) v small =
+  let rest = fuel f (v / 128) (grind) in
+  grind (rest)
+
+-- `x & !0x7f` on 32 bits: the number without its low seven bits.
+pub high-bits : (d : ℕ) → d < 2 ^ 32 → bit_and d (2 ^ 32 - 1 - 127) ≡ d - d % 128
+high-bits d fits =
+  let flip = bit_not_of_lt 32 127 (omega) in
+  let split = subst (λ m. bit_and d m + bit_and d 127 % 2 ^ 32 ≡ d % 2 ^ 32) flip (bit_and-bit_not-add 32 d 127) in
+  let low : bit_and d 127 ≡ d % 128 = bit_and-two-pow-sub-one 7 d in
+  omega only (split, low, fits)
+
+-- A byte with the top bit set.
+pub top-byte : (d : ℕ) → bit_or (bit_and d 127) 128 ≡ d % 128 + 128
+top-byte d =
+  let low : bit_and d 127 ≡ d % 128 = bit_and-two-pow-sub-one 7 d in
+  let apart : bit_and (d % 128) 128 ≡ 0 =
+    bit_and_comm (d % 128) 128 ∙ mul-two-pow-bit_and 7 1 (d % 128) (omega) in
+  rw low (omega only (bit_or-add-bit_and (d % 128) 128, apart))
+
+-- One step of the encoding of a number of 32 bits that has more than seven.
+pub step : (d : ℕ) → d < 2 ^ 32 → 128 ≤ d → varint d ≡ (d % 128 + 128) ∷ varint (d / 128)
+step d fits big =
+  let more = fuel 3 (d / 128) (omega only (fits)) in
+  let e : ltb d 128 ≡ false = grind in
+  rw e (ap (λ t. (d % 128 + 128) ∷ t) more)
+
+pub last-byte : (d : ℕ) → d < 128 → varint d ≡ [ d ]
+last-byte d small = let e : ltb d 128 ≡ true = grind in rw e refl
+
+-- Byte i of the encoding of a number of 32 bits, while the bytes before it had their top bit set.
+pub byte-at :
+    (d i : ℕ) → d < 2 ^ 32 → i ≤ 4 → (i ≡ 0) ⊎ (2 ^ (7 * i) ≤ d) →
+    (i < length (varint d)) × (get_or (varint d) i 0 ≡ cond (ltb (d / 2 ^ (7 * i)) 128) (d / 2 ^ (7 * i)) (d / 2 ^ (7 * i) % 128 + 128))
+byte-at d zero fits le before = grind
+byte-at d (suc zero) fits le before = grind
+byte-at d (suc (suc zero)) fits le before = grind
+byte-at d (suc (suc (suc zero))) fits le before = grind
+byte-at d (suc (suc (suc (suc zero)))) fits le before = grind
+byte-at d i fits le before = absurd (omega only (le))
+
+pub len-at :
+    (d i : ℕ) → d < 2 ^ 32 → i ≤ 4 → (i ≡ 0) ⊎ (2 ^ (7 * i) ≤ d) → d / 2 ^ (7 * i) < 128 → length (varint d) ≡ suc i
+len-at d zero fits le before last = grind
+len-at d (suc zero) fits le before last = grind
+len-at d (suc (suc zero)) fits le before last = grind
+len-at d (suc (suc (suc zero))) fits le before last = grind
+len-at d (suc (suc (suc (suc zero)))) fits le before last = grind
+len-at d i fits le before last = absurd (omega only (le))
+
+-- The top bit of a byte.
+pub top-bit : (b : ℕ) → b < 256 → (b < 128) × (bit_and b 128 ≡ 0) ⊎ (128 ≤ b) × (bit_and b 128 ≡ 128)
+top-bit b small =
+  let sh : bit_and b (1 * 2 ^ 7) ≡ bit_and (b / 2 ^ 7) 1 * 2 ^ 7 = and-shifted b 1 7 in
+  let cases : (b < 128) ⊎ (128 ≤ b) = omega in
+  elim cases [
+    | inl lo ↦ let z : b / 2 ^ 7 ≡ 0 = omega only (lo) in inl (lo, sh ∙ ap (λ x. bit_and x 1 * 2 ^ 7) z)
+    | inr hi ↦ let o : b / 2 ^ 7 ≡ 1 = omega only (hi, small) in inr (hi, sh ∙ ap (λ x. bit_and x 1 * 2 ^ 7) o)
+  ]
+
+pub or-disjoint : (v k n : ℕ) → v < 2 ^ n → bit_or v (k * 2 ^ n) ≡ v + k * 2 ^ n
+or-disjoint v k n small =
+  let apart : bit_and v (k * 2 ^ n) ≡ 0 = bit_and_comm v (k * 2 ^ n) ∙ mul-two-pow-bit_and n k v small in
+  omega only (bit_or-add-bit_and v (k * 2 ^ n), apart)
+
+-- One more byte read: the value has seven more bits.
+pub step-val :
+    (v i d e : ℕ) → d < 2 ^ 32 → i ≤ 4 → v ≡ d % 2 ^ (7 * i) →
+    e ≡ cond (ltb (d / 2 ^ (7 * i)) 128) (d / 2 ^ (7 * i)) (d / 2 ^ (7 * i) % 128 + 128) → 128 ≤ e →
+    (bit_or v (bit_and e 127 * 2 ^ (i * 7) % 2 ^ 32) ≡ d % 2 ^ (7 * suc i)) × (2 ^ (7 * suc i) ≤ d) × (suc i ≤ 4)
+step-val v zero d e fits le is byte big =
+  let low : bit_and e 127 ≡ e % 128 = bit_and-two-pow-sub-one 7 e in
+  let q : e % 128 ≡ d / 2 ^ (7 * 0) % 128 = grind (byte, big) in
+  let up : 128 ≤ d / 2 ^ (7 * 0) = grind (byte, big) in
+  let m : bit_and e 127 * 2 ^ (0 * 7) % 2 ^ 32 ≡ d / 2 ^ (7 * 0) % 128 * 2 ^ (0 * 7) = rw (low, q) (omega only (fits)) in
+  let o = or-disjoint v (d / 2 ^ (7 * 0) % 128) (0 * 7) (omega only (is)) in
+  rw m (o ∙ omega only (is, up, fits), omega only (up), omega only (up, fits))
+step-val v (suc zero) d e fits le is byte big =
+  let low : bit_and e 127 ≡ e % 128 = bit_and-two-pow-sub-one 7 e in
+  let q : e % 128 ≡ d / 2 ^ (7 * 1) % 128 = grind (byte, big) in
+  let up : 128 ≤ d / 2 ^ (7 * 1) = grind (byte, big) in
+  let m : bit_and e 127 * 2 ^ (1 * 7) % 2 ^ 32 ≡ d / 2 ^ (7 * 1) % 128 * 2 ^ (1 * 7) = rw (low, q) (omega only (fits)) in
+  let o = or-disjoint v (d / 2 ^ (7 * 1) % 128) (1 * 7) (omega only (is)) in
+  rw m (o ∙ omega only (is, up, fits), omega only (up), omega only (up, fits))
+step-val v (suc (suc zero)) d e fits le is byte big =
+  let low : bit_and e 127 ≡ e % 128 = bit_and-two-pow-sub-one 7 e in
+  let q : e % 128 ≡ d / 2 ^ (7 * 2) % 128 = grind (byte, big) in
+  let up : 128 ≤ d / 2 ^ (7 * 2) = grind (byte, big) in
+  let m : bit_and e 127 * 2 ^ (2 * 7) % 2 ^ 32 ≡ d / 2 ^ (7 * 2) % 128 * 2 ^ (2 * 7) = rw (low, q) (omega only (fits)) in
+  let o = or-disjoint v (d / 2 ^ (7 * 2) % 128) (2 * 7) (omega only (is)) in
+  rw m (o ∙ omega only (is, up, fits), omega only (up), omega only (up, fits))
+step-val v (suc (suc (suc zero))) d e fits le is byte big =
+  let low : bit_and e 127 ≡ e % 128 = bit_and-two-pow-sub-one 7 e in
+  let q : e % 128 ≡ d / 2 ^ (7 * 3) % 128 = grind (byte, big) in
+  let up : 128 ≤ d / 2 ^ (7 * 3) = grind (byte, big) in
+  let m : bit_and e 127 * 2 ^ (3 * 7) % 2 ^ 32 ≡ d / 2 ^ (7 * 3) % 128 * 2 ^ (3 * 7) = rw (low, q) (omega only (fits)) in
+  let o = or-disjoint v (d / 2 ^ (7 * 3) % 128) (3 * 7) (omega only (is)) in
+  rw m (o ∙ omega only (is, up, fits), omega only (up), omega only (up, fits))
+step-val v (suc (suc (suc (suc zero)))) d e fits le is byte big =
+  let low : bit_and e 127 ≡ e % 128 = bit_and-two-pow-sub-one 7 e in
+  let q : e % 128 ≡ d / 2 ^ (7 * 4) % 128 = grind (byte, big) in
+  let up : 128 ≤ d / 2 ^ (7 * 4) = grind (byte, big) in
+  let m : bit_and e 127 * 2 ^ (4 * 7) % 2 ^ 32 ≡ d / 2 ^ (7 * 4) % 128 * 2 ^ (4 * 7) = rw (low, q) (omega only (fits)) in
+  let o = or-disjoint v (d / 2 ^ (7 * 4) % 128) (4 * 7) (omega only (is)) in
+  rw m (o ∙ omega only (is, up, fits), omega only (up), omega only (up, fits))
+step-val v i d e fits le is byte big = absurd (omega only (le))
+
+-- The last byte read: the value is whole.
+pub last-val :
+    (v i d e : ℕ) → d < 2 ^ 32 → i ≤ 4 → v ≡ d % 2 ^ (7 * i) →
+    e ≡ cond (ltb (d / 2 ^ (7 * i)) 128) (d / 2 ^ (7 * i)) (d / 2 ^ (7 * i) % 128 + 128) → e < 128 →
+    (bit_or v (e * 2 ^ (i * 7) % 2 ^ 32) ≡ d) × (d / 2 ^ (7 * i) < 128)
+last-val v zero d e fits le is byte small =
+  let q : e ≡ d / 2 ^ (7 * 0) = grind (byte, small) in
+  let lt : d / 2 ^ (7 * 0) < 128 = grind (byte, small) in
+  let m : e * 2 ^ (0 * 7) % 2 ^ 32 ≡ d / 2 ^ (7 * 0) * 2 ^ (0 * 7) = rw q (omega only (fits)) in
+  let o = or-disjoint v (d / 2 ^ (7 * 0)) (0 * 7) (omega only (is)) in
+  (rw m (o ∙ omega only (is, fits)), lt)
+last-val v (suc zero) d e fits le is byte small =
+  let q : e ≡ d / 2 ^ (7 * 1) = grind (byte, small) in
+  let lt : d / 2 ^ (7 * 1) < 128 = grind (byte, small) in
+  let m : e * 2 ^ (1 * 7) % 2 ^ 32 ≡ d / 2 ^ (7 * 1) * 2 ^ (1 * 7) = rw q (omega only (fits)) in
+  let o = or-disjoint v (d / 2 ^ (7 * 1)) (1 * 7) (omega only (is)) in
+  (rw m (o ∙ omega only (is, fits)), lt)
+last-val v (suc (suc zero)) d e fits le is byte small =
+  let q : e ≡ d / 2 ^ (7 * 2) = grind (byte, small) in
+  let lt : d / 2 ^ (7 * 2) < 128 = grind (byte, small) in
+  let m : e * 2 ^ (2 * 7) % 2 ^ 32 ≡ d / 2 ^ (7 * 2) * 2 ^ (2 * 7) = rw q (omega only (fits)) in
+  let o = or-disjoint v (d / 2 ^ (7 * 2)) (2 * 7) (omega only (is)) in
+  (rw m (o ∙ omega only (is, fits)), lt)
+last-val v (suc (suc (suc zero))) d e fits le is byte small =
+  let q : e ≡ d / 2 ^ (7 * 3) = grind (byte, small) in
+  let lt : d / 2 ^ (7 * 3) < 128 = grind (byte, small) in
+  let m : e * 2 ^ (3 * 7) % 2 ^ 32 ≡ d / 2 ^ (7 * 3) * 2 ^ (3 * 7) = rw q (omega only (fits)) in
+  let o = or-disjoint v (d / 2 ^ (7 * 3)) (3 * 7) (omega only (is)) in
+  (rw m (o ∙ omega only (is, fits)), lt)
+last-val v (suc (suc (suc (suc zero)))) d e fits le is byte small =
+  let q : e ≡ d / 2 ^ (7 * 4) = grind (byte, small) in
+  let lt : d / 2 ^ (7 * 4) < 128 = grind (byte, small) in
+  let m : e * 2 ^ (4 * 7) % 2 ^ 32 ≡ d / 2 ^ (7 * 4) * 2 ^ (4 * 7) = rw q (omega only (fits)) in
+  let o = or-disjoint v (d / 2 ^ (7 * 4)) (4 * 7) (omega only (is)) in
+  (rw m (o ∙ omega only (is, fits)), lt)
+last-val v i d e fits le is byte small = absurd (omega only (le))

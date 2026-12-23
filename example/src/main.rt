@@ -1,0 +1,44 @@
+// Copyright 2026 The hyperloglogplus-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! An estimate of the distinct values in a stream, and a proof that the sparse code of a hash keeps its register and
+//! its rank.
+
+#![targets("x86_64-linux")]
+
+ghost { from Rattle.hyperloglogplus.specs use index, rank };
+
+use core::hash::{BuildHasherDefault, DefaultHasher};
+use hyperloglogplus::HyperLogLogPlus;
+
+/// The rank and the register that the sparse code of `hash` gives back, at precision 14: those that the dense sketch
+/// takes from the hash itself.
+pub fn through_code(hash: u64) -> (u32, usize)
+    ensures { (result.0 ≡ rank 14 hash) × (result.1 ≡ index 14 hash) }
+{
+    hyperloglogplus::decode_hash(hyperloglogplus::encode_hash(hash, 14), 14)
+}
+
+#[unconfined]
+fn main() {
+    // SipHash, with fixed keys. A sketch needs a hash whose bits are evenly spread: `FoldState`, the default of
+    // Rattle's maps, is not such a hash for numbers.
+    let mut sketch = match HyperLogLogPlus::new(14, BuildHasherDefault::<DefaultHasher>::new()) {
+        Ok(sketch) => sketch,
+        Err(_) => panic!("14 is a valid precision"),
+    };
+    // 200000 values, of which 50000 are distinct.
+    let mut i: u64 = 0;
+    while i < 200000 {
+        sketch.insert(&(i % 50000));
+        i += 1;
+    }
+    let estimate = sketch.count();
+    assert!(estimate > 48000.0 && estimate < 52000.0);
+    let hash = 0x0000_1234_5678_9abc_u64;
+    let (zeros, index) = through_code(hash);
+    let (dense_index, dense_zeros) = hyperloglogplus::dense_parts(hash, 14);
+    assert!(index == dense_index && zeros == dense_zeros);
+    println!("about {:.0} distinct values among 200000, of 50000", estimate);
+    println!("hash {:#x}: register {}, rank {}, from its sparse code as from the hash", hash, index, zeros);
+}

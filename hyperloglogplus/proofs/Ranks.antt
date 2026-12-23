@@ -1,0 +1,65 @@
+-- Copyright 2026 The hyperloglogplus-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- Ranks: what `leading_zeros` of a shifted hash says, as a logarithm.
+
+from Prim.Native.Nat use log2, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from RattleGenerated.Prelude use bit_and, bit_or, inl, inr, ◌⊎◌
+from Rattle.core.specs.Numbers.Bits use LeadingZeros
+from Rattle.hyperloglogplus.specs use rank_of
+from native.Bits use
+    bit_or-add-bit_and, log2_self-le, lt-log2_self, mul-two-pow-bit_and, two-pow-le-two-pow, two-pow-lt-two-pow,
+    two-pow-pos
+from native.Bool use eqb
+from native.Nat use mul-le-mul_right, mul-lt-mul_of_pos_right, pow-add
+from std.Bool use cond
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub log2-of : (k n : ℕ) → 2 ^ k ≤ n → n < 2 ^ suc k → log2 n ≡ k
+log2-of k n lo hi =
+  let pos : 0 < n = omega only (lo, two-pow-pos k) in
+  let a = log2_self-le n pos in
+  let b = lt-log2_self n in
+  let cases : (log2 n ≡ k) ⊎ ((log2 n < k) ⊎ (k < log2 n)) = omega in
+  elim cases [
+    | inl e ↦ e
+    | inr side ↦ elim side [
+        | inl lt ↦ absurd (omega only (two-pow-le-two-pow (suc (log2 n)) k lt, b, lo))
+        | inr gt ↦ absurd (omega only (two-pow-le-two-pow (suc k) (log2 n) gt, a, hi))
+      ]
+  ]
+
+-- Bits below a number don't change its logarithm.
+pub log2-shift : (d k s : ℕ) → 0 < d → s < 2 ^ k → log2 (d * 2 ^ k + s) ≡ log2 d + k
+log2-shift d k s pos small =
+  let a = log2_self-le d pos in
+  let b = lt-log2_self d in
+  let split : 2 ^ (log2 d + k) ≡ 2 ^ log2 d * 2 ^ k = pow-add 2 (log2 d) k in
+  let split1 : 2 ^ (suc (log2 d) + k) ≡ 2 ^ suc (log2 d) * 2 ^ k = pow-add 2 (suc (log2 d)) k in
+  let lo : 2 ^ log2 d * 2 ^ k ≤ d * 2 ^ k = mul-le-mul_right (2 ^ k) a in
+  let hi : (d + 1) * 2 ^ k ≤ 2 ^ suc (log2 d) * 2 ^ k = mul-le-mul_right (2 ^ k) (omega only (b)) in
+  let succ : (d + 1) * 2 ^ k ≡ d * 2 ^ k + 2 ^ k = grind in
+  let next : suc (log2 d) + k ≡ suc (log2 d + k) = omega in
+  log2-of (log2 d + k) (d * 2 ^ k + s) (omega only (split, lo))
+    (omega only (split1, hi, succ, small, ap (λ n. 2 ^ n) next))
+
+-- 1 + leading_zeros of the low bits of a hash shifted up by k, with a one after them, is their rank.
+pub rank-is :
+    (low k lz : ℕ) → 1 ≤ k → k ≤ 63 → low < 2 ^ (64 - k) →
+    LeadingZeros 64 (low * 2 ^ k + 2 ^ (k - 1)) lz → 1 + lz ≡ rank_of (64 - k) low
+rank-is low k lz one top fits zeros =
+  let below : 2 ^ (k - 1) < 2 ^ k = two-pow-lt-two-pow (k - 1) k (omega only (one)) in
+  let pos : 0 < low * 2 ^ k + 2 ^ (k - 1) = omega only (two-pow-pos (k - 1)) in
+  let width = zeros.above_one pos in
+  let cases : (low ≡ 0) ⊎ (0 < low) = omega in
+  elim cases [
+    | inl z ↦
+        let n : low * 2 ^ k + 2 ^ (k - 1) ≡ 2 ^ (k - 1) = rw z (omega) in
+        let back : suc (k - 1) ≡ k = omega only (one) in
+        let l : log2 (low * 2 ^ k + 2 ^ (k - 1)) ≡ k - 1 =
+          rw n (log2-of (k - 1) (2 ^ (k - 1)) (omega) (subst (λ m. 2 ^ (k - 1) < 2 ^ m) (sym back) below)) in
+        rw z (omega only (width, l, one, top))
+    | inr p ↦
+        let l = log2-shift low k (2 ^ (k - 1)) p below in
+        grind (width, l, p)
+  ]

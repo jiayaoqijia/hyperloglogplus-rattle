@@ -1,0 +1,195 @@
+-- Copyright 2026 The hyperloglogplus-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- One word of 32 bits as five fields of six bits: what the masks and shifts of the registers do to it.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from RattleGenerated.Prelude use List, Some, [], bit_and, bit_or, inl, inr, ◌∷◌, ◌⊎◌, ◌≢◌
+from Rattle.hyperloglogplus.specs use field, zeros_in
+from native.List use get_elem?, get_or, get_or-set-ne, get_or-set_same, length, set
+from native.Bits use
+    bit_and-bit_not-add, bit_and-div-two-pow, bit_and-le_left, bit_and-le_right, bit_and-mod-two-pow,
+    bit_and-two-pow-sub-one, bit_and-zero, bit_not, bit_not_of_lt, bit_or-add-bit_and, mul-two-pow-lt-two-pow, two-pow-pos, zero-bit_and
+from native.Bool use eqb
+from native.Nat use div-mul-le_self, mod-eq-sub-div-mul, mul-div_left, mul-mod_left
+from std.Bool use cond
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub whole-of-mod : (c p : ℕ) → c % p ≡ 0 → c ≡ c / p * p
+whole-of-mod c p h = omega (mod-eq-sub-div-mul c p, div-mul-le_self c p)
+
+-- The bits of `a` that a multiple of 2^k selects, seen from bit k.
+pub and-shifted : (a b k : ℕ) → bit_and a (b * 2 ^ k) ≡ bit_and (a / 2 ^ k) b * 2 ^ k
+and-shifted a b k =
+  let low : bit_and a (b * 2 ^ k) % 2 ^ k ≡ 0 =
+    bit_and-mod-two-pow k a (b * 2 ^ k) ∙ ap (bit_and (a % 2 ^ k)) (mul-mod_left b (2 ^ k))
+      ∙ bit_and-zero (a % 2 ^ k) in
+  let high : bit_and a (b * 2 ^ k) / 2 ^ k ≡ bit_and (a / 2 ^ k) b =
+    bit_and-div-two-pow k a (b * 2 ^ k) ∙ ap (bit_and (a / 2 ^ k)) (mul-div_left b (two-pow-pos k)) in
+  whole-of-mod (bit_and a (b * 2 ^ k)) (2 ^ k) low ∙ ap (λ x. x * 2 ^ k) high
+
+-- A field of six bits that is 0 takes a value by `|`.
+pub or-into-zero : (w v k : ℕ) → v < 64 → w / 2 ^ k % 64 ≡ 0 → bit_or w (v * 2 ^ k) ≡ w + v * 2 ^ k
+or-into-zero w v k small empty =
+  let m : bit_and (w / 2 ^ k) v % 2 ^ 6 ≡ bit_and (w / 2 ^ k % 2 ^ 6) (v % 2 ^ 6) = bit_and-mod-two-pow 6 (w / 2 ^ k) v in
+  let m0 : bit_and (w / 2 ^ k) v % 64 ≡ 0 = m ∙ ap (λ x. bit_and x (v % 2 ^ 6)) empty ∙ zero-bit_and (v % 2 ^ 6) in
+  let inner : bit_and (w / 2 ^ k) v ≡ 0 = omega only (m0, bit_and-le_right (w / 2 ^ k) v, small) in
+  let zmul : 0 * 2 ^ k ≡ 0 = omega in
+  let both : bit_and w (v * 2 ^ k) ≡ 0 = and-shifted w v k ∙ ap (λ x. x * 2 ^ k) inner ∙ zmul in
+  omega only (bit_or-add-bit_and w (v * 2 ^ k), both)
+
+-- `& !mask` clears the field of six bits at bit k.
+pub and-clear :
+    (w k : ℕ) → w < 2 ^ 32 → 63 * 2 ^ k < 2 ^ 32 → bit_and w (2 ^ 32 - 1 - 63 * 2 ^ k) ≡ w - w / 2 ^ k % 64 * 2 ^ k
+and-clear w k fits mfits =
+  let flip : bit_not 32 (63 * 2 ^ k) ≡ 2 ^ 32 - 1 - 63 * 2 ^ k = bit_not_of_lt 32 (63 * 2 ^ k) mfits in
+  let split : bit_and w (2 ^ 32 - 1 - 63 * 2 ^ k) + bit_and w (63 * 2 ^ k) % 2 ^ 32 ≡ w % 2 ^ 32 =
+    subst (λ m. bit_and w m + bit_and w (63 * 2 ^ k) % 2 ^ 32 ≡ w % 2 ^ 32) flip (bit_and-bit_not-add 32 w (63 * 2 ^ k)) in
+  let sel : bit_and w (63 * 2 ^ k) ≡ w / 2 ^ k % 64 * 2 ^ k =
+    and-shifted w 63 k ∙ ap (λ x. x * 2 ^ k) (bit_and-two-pow-sub-one 6 (w / 2 ^ k)) in
+  let le : bit_and w (63 * 2 ^ k) ≤ w = bit_and-le_left w (63 * 2 ^ k) in
+  let s32 : 2 ^ 32 ≡ 4294967296 = refl in
+  let a : bit_and w (63 * 2 ^ k) % 4294967296 ≡ bit_and w (63 * 2 ^ k) = omega only (le, fits, s32) in
+  let b : w % 4294967296 ≡ w = omega only (fits, s32) in
+  omega only (split, sel, a, b, s32)
+
+-- Writing `v` into field r of a word leaves the other four fields as they were.
+pub fields-after :
+    (w v r s : ℕ) → w < 4294967296 → v < 64 → r < 5 → s < 5 →
+    (w - w / 2 ^ (r * 6) % 64 * 2 ^ (r * 6) + v * 2 ^ (r * 6)) / 2 ^ (s * 6) % 64 ≡ cond (eqb s r) v (w / 2 ^ (s * 6) % 64)
+fields-after w v zero zero fits small hr hs = omega
+fields-after w v zero (suc zero) fits small hr hs = omega
+fields-after w v zero (suc (suc zero)) fits small hr hs = omega
+fields-after w v zero (suc (suc (suc zero))) fits small hr hs = omega
+fields-after w v zero (suc (suc (suc (suc zero)))) fits small hr hs = omega
+fields-after w v (suc zero) zero fits small hr hs = omega
+fields-after w v (suc zero) (suc zero) fits small hr hs = omega
+fields-after w v (suc zero) (suc (suc zero)) fits small hr hs = omega
+fields-after w v (suc zero) (suc (suc (suc zero))) fits small hr hs = omega
+fields-after w v (suc zero) (suc (suc (suc (suc zero)))) fits small hr hs = omega
+fields-after w v (suc (suc zero)) zero fits small hr hs = omega
+fields-after w v (suc (suc zero)) (suc zero) fits small hr hs = omega
+fields-after w v (suc (suc zero)) (suc (suc zero)) fits small hr hs = omega
+fields-after w v (suc (suc zero)) (suc (suc (suc zero))) fits small hr hs = omega
+fields-after w v (suc (suc zero)) (suc (suc (suc (suc zero)))) fits small hr hs = omega
+fields-after w v (suc (suc (suc zero))) zero fits small hr hs = omega
+fields-after w v (suc (suc (suc zero))) (suc zero) fits small hr hs = omega
+fields-after w v (suc (suc (suc zero))) (suc (suc zero)) fits small hr hs = omega
+fields-after w v (suc (suc (suc zero))) (suc (suc (suc zero))) fits small hr hs = omega
+fields-after w v (suc (suc (suc zero))) (suc (suc (suc (suc zero)))) fits small hr hs = omega
+fields-after w v (suc (suc (suc (suc zero)))) zero fits small hr hs = omega
+fields-after w v (suc (suc (suc (suc zero)))) (suc zero) fits small hr hs = omega
+fields-after w v (suc (suc (suc (suc zero)))) (suc (suc zero)) fits small hr hs = omega
+fields-after w v (suc (suc (suc (suc zero)))) (suc (suc (suc zero))) fits small hr hs = omega
+fields-after w v (suc (suc (suc (suc zero)))) (suc (suc (suc (suc zero)))) fits small hr hs = omega
+fields-after w v (suc (suc (suc (suc (suc r))))) s fits small hr hs = absurd (omega only (hr))
+fields-after w v r (suc (suc (suc (suc (suc s))))) fits small hr hs = absurd (omega only (hs))
+
+-- A list item that `get_elem?` finds is the one that `get_or` gives.
+pub elem-is : (l : List ℕ) (n v : ℕ) → get_elem? l n ≡ Some v → v ≡ get_or l n 0
+unfolding get_elem? get_or
+elem-is [] n v h = absurd (cc h)
+elem-is (x ∷ xs) zero v h = sym (cc h)
+elem-is (x ∷ xs) (suc n) v h = elem-is xs n v h
+
+pub get_or-zeros : (l : List ℕ) → ((i : ℕ) → get_or l i 0 ≡ 0) → (j : ℕ) → field l j ≡ 0
+get_or-zeros l h j = rw (h (j / 5)) (omega)
+
+-- All registers are 0.
+pub zeros-all : (l : List ℕ) → ((j : ℕ) → field l j ≡ 0) → (s n : ℕ) → zeros_in l s n ≡ n
+zeros-all l h s zero = refl
+zeros-all l h s (suc n) = rw (h s, zeros-all l h (suc s) n) (omega)
+
+pub zeros-pos : (l : List ℕ) (i : ℕ) → field l i ≡ 0 → (s n : ℕ) → s ≤ i → i < s + n → 1 ≤ zeros_in l s n
+zeros-pos l i z s zero a b = absurd (omega only (a, b))
+zeros-pos l i z s (suc n) a b = grind (zeros-pos l i z (suc s) n)
+
+-- Two lists of registers that differ at most at `i`.
+pub zeros-apart :
+    (l m : List ℕ) (i : ℕ) → ((j : ℕ) → j ≢ i → field m j ≡ field l j) → (s n : ℕ) → i < s → zeros_in m s n ≡ zeros_in l s n
+zeros-apart l m i agree s zero lt = refl
+zeros-apart l m i agree s (suc n) lt =
+  rw (agree s (λ e. absurd (omega only (e, lt))), zeros-apart l m i agree (suc s) n (omega only (lt))) refl
+
+pub zeros-moved :
+    (l m : List ℕ) (i : ℕ) → ((j : ℕ) → j ≢ i → field m j ≡ field l j) → (s n : ℕ) → s ≤ i → i < s + n →
+    zeros_in m s n + cond (eqb (field l i) 0) 1 0 ≡ zeros_in l s n + cond (eqb (field m i) 0) 1 0
+zeros-moved l m i agree s zero a b = absurd (omega only (a, b))
+zeros-moved l m i agree s (suc n) a b =
+  let cases : (s ≡ i) ⊎ (s < i) = omega only (a) in
+  elim cases [
+    | inl same ↦
+        let rest : zeros_in m (suc s) n ≡ zeros_in l (suc s) n = zeros-apart l m i agree (suc s) n (omega only (same)) in
+        grind (rest)
+    | inr lt ↦
+        let here : field m s ≡ field l s = agree s (λ e. absurd (omega only (e, lt))) in
+        let more = zeros-moved l m i agree (suc s) n (omega only (lt)) (omega only (b)) in
+        rw here (omega only (more))
+  ]
+
+-- Writing `v` into register `i` of a list of words.
+abbrev pub put : List ℕ → ℕ → ℕ → List ℕ
+put l i v = set l (i / 5) (get_or l (i / 5) 0 - field l i * 2 ^ ((i % 5) * 6) + v * 2 ^ ((i % 5) * 6))
+
+pub put-field :
+    (l : List ℕ) (i v : ℕ) → i / 5 < length l → get_or l (i / 5) 0 < 4294967296 → v < 64 → (j : ℕ) →
+    field (put l i v) j ≡ cond (eqb j i) v (field l j)
+put-field l i v inside fits small j =
+  let w = get_or l (i / 5) 0 in
+  let new = w - field l i * 2 ^ ((i % 5) * 6) + v * 2 ^ ((i % 5) * 6) in
+  let cases : (j / 5 ≡ i / 5) ⊎ (j / 5 ≢ i / 5) = grind in
+  elim cases [
+    | inl same ↦
+        let at : get_or (set l (i / 5) new) (j / 5) 0 ≡ new =
+          ap (λ q. get_or (set l (i / 5) new) q 0) same ∙ get_or-set_same l (i / 5) new 0 inside in
+        let old : get_or l (j / 5) 0 ≡ w = ap (λ q. get_or l q 0) same in
+        let after = fields-after w v (i % 5) (j % 5) fits small (omega) (omega) in
+        grind (at, old, after)
+    | inr apart ↦
+        let at : get_or (set l (i / 5) new) (j / 5) 0 ≡ get_or l (j / 5) 0 =
+          get_or-set-ne l (i / 5) (j / 5) new 0 (λ e. apart (sym e)) in
+        grind (at)
+  ]
+
+-- The new word of `set_greater` when the register was 0.
+pub put-or :
+    (l : List ℕ) (i v w : ℕ) → w ≡ get_or l (i / 5) 0 → w < 4294967296 → v < 64 → field l i ≡ 0 →
+    set l (i / 5) (bit_or w (v * 2 ^ ((i % 5) * 6) % 2 ^ 32)) ≡ put l i v
+put-or l i v w is fits small empty =
+  let k = (i % 5) * 6 in
+  let big : v * 2 ^ k < 2 ^ 32 = mul-two-pow-lt-two-pow 6 k 32 v (omega only (small)) (omega) in
+  let s32 : 2 ^ 32 ≡ 4294967296 = refl in
+  let low : v * 2 ^ k % 2 ^ 32 ≡ v * 2 ^ k = omega only (big, s32) in
+  let empty-w : w / 2 ^ k % 64 ≡ 0 = ap (λ x. x / 2 ^ k % 64) is ∙ empty in
+  let word : bit_or w (v * 2 ^ k % 2 ^ 32) ≡ get_or l (i / 5) 0 - field l i * 2 ^ k + v * 2 ^ k =
+    ap (bit_or w) low ∙ or-into-zero w v k small empty-w ∙ grind (is, empty) in
+  ap (set l (i / 5)) word
+
+-- The new word of `set_greater` when the register held a smaller value.
+pub put-clear :
+    (l : List ℕ) (i v w : ℕ) → w ≡ get_or l (i / 5) 0 → w < 4294967296 → v < 64 →
+    set l (i / 5) (bit_or (bit_and w (2 ^ 32 - 1 - 63 * 2 ^ ((i % 5) * 6) % 2 ^ 32)) (v * 2 ^ ((i % 5) * 6) % 2 ^ 32))
+      ≡ put l i v
+put-clear l i v w is fits small =
+  let k = (i % 5) * 6 in
+  let s32 : 2 ^ 32 ≡ 4294967296 = refl in
+  let big : v * 2 ^ k < 2 ^ 32 = mul-two-pow-lt-two-pow 6 k 32 v (omega only (small)) (omega) in
+  let mbig : 63 * 2 ^ k < 2 ^ 32 = mul-two-pow-lt-two-pow 6 k 32 63 (omega) (omega) in
+  let low : v * 2 ^ k % 2 ^ 32 ≡ v * 2 ^ k = omega only (big, s32) in
+  let mlow : 63 * 2 ^ k % 2 ^ 32 ≡ 63 * 2 ^ k = omega only (mbig, s32) in
+  let cleared : bit_and w (2 ^ 32 - 1 - 63 * 2 ^ k) ≡ w - w / 2 ^ k % 64 * 2 ^ k =
+    and-clear w k (omega only (fits, s32)) mbig in
+  let zero-after = fields-after w 0 (i % 5) (i % 5) fits (omega) (omega) (omega) in
+  let empty : (w - w / 2 ^ k % 64 * 2 ^ k) / 2 ^ k % 64 ≡ 0 = grind (zero-after) in
+  let word :
+      bit_or (bit_and w (2 ^ 32 - 1 - 63 * 2 ^ k % 2 ^ 32)) (v * 2 ^ k % 2 ^ 32)
+        ≡ get_or l (i / 5) 0 - field l i * 2 ^ k + v * 2 ^ k =
+    ap (λ m. bit_or (bit_and w (2 ^ 32 - 1 - m)) (v * 2 ^ k % 2 ^ 32)) mlow ∙ ap (bit_or (bit_and w (2 ^ 32 - 1 - 63 * 2 ^ k))) low
+      ∙ ap (λ c. bit_or c (v * 2 ^ k)) cleared ∙ or-into-zero (w - w / 2 ^ k % 64 * 2 ^ k) v k small empty
+      ∙ grind (is) in
+  ap (set l (i / 5)) word
+
+-- The register that `get` reads.
+pub cur-is :
+    (l : List ℕ) (i val c : ℕ) → val ≡ get_or l (i / 5) 0 → c ≡ bit_and (val / 2 ^ ((i % 5) * 6)) 63 → c ≡ field l i
+cur-is l i val c is h = h ∙ bit_and-two-pow-sub-one 6 (val / 2 ^ ((i % 5) * 6)) ∙ ap (λ x. x / 2 ^ ((i % 5) * 6) % 64) is

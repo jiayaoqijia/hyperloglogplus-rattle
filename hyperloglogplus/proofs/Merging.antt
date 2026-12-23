@@ -1,0 +1,389 @@
+-- Copyright 2026 The hyperloglogplus-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- The answers for merging the pending codes into the sparse list.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Merging ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, [], drop, false, inl, inr, length, refl, true, ℕ, ⊤, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌++◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌⊎◌
+from Rattle.hyperloglogplus.crate.needs use
+    sketch-merge_codes-loop-i-init-goal, sketch-merge_codes-loop-i-preserved-2-goal, sketch-merge_codes-loop-i-preserved-goal,
+    sketch-merge_codes-loop-i-smaller-2-goal, sketch-merge_codes-next-value-then-at-len-requires-goal,
+    sketch-merge_codes-returns-clause-content-goal
+from Rattle.hyperloglogplus.crate.proofs.Codes use drop-step
+from Rattle.hyperloglogplus.crate.proofs.Sparse use ahead, varint-nonempty
+from Rattle.hyperloglogplus.specs use Fits, coded, codes_of, decoded, dif, gives, last_of, rank_in, varint
+from Rattle.hyperloglogplus.crate.proofs.Content use codes-of, decoded-coded, rank_in-append, rank_in-moves
+from RattleGenerated.Prelude use cond, max
+from native.List use get_elem?, get_or
+from RattleGenerated.Prelude use Some
+from Rattle.hyperloglogplus.crate.proofs.Words use elem-is
+from native.List use length-append, length-drop
+from std.List use append-nil, append_assoc
+from std.Path use ap, subst, sym, ◌∙◌
+
+pub snoc-coded : (l : ℕ) (xs : List ℕ) (v : ℕ) → coded l (xs ++ [ v ]) ≡ coded l xs ++ varint (dif (last_of l xs) v)
+snoc-coded l [] v = append-nil (varint (dif l v))
+snoc-coded l (x ∷ xs) v =
+  ap (λ t. varint (dif l x) ++ t) (snoc-coded x xs v) ∙ sym (append_assoc (varint (dif l x)) (coded x xs) _)
+
+pub snoc-last : (l : ℕ) (xs : List ℕ) (v : ℕ) → last_of l (xs ++ [ v ]) ≡ v
+snoc-last l [] v = refl
+snoc-last l (x ∷ xs) v = snoc-last x xs v
+
+pub snoc-fits : (xs : List ℕ) (v : ℕ) → Fits xs → v < 2 ^ 32 → Fits (xs ++ [ v ])
+snoc-fits [] v f vf = (vf, tt)
+snoc-fits (x ∷ xs) v f vf = (f.0, snoc-fits xs v f.1 vf)
+
+pub varint-le5 : (d : ℕ) → length (varint d) ≤ 5
+varint-le5 d = grind
+
+abbrev pub Outs : List ℕ → ℕ → Type 0
+Outs b l = (outs : List ℕ) × (b ≡ coded 0 outs) × (l ≡ last_of 0 outs) × Fits outs
+
+-- A push keeps the bytes the codes of a list, and adds at most five.
+pub pushed :
+    (ob nb : List ℕ) (ol nl v : ℕ) → nb ≡ ob ++ varint (dif ol v) → nl ≡ v → Outs ob ol → v < 2 ^ 32 →
+    Outs nb nl × (length nb ≤ length ob + 5)
+pushed ob nb ol nl v eb el o vf =
+  let grow : length nb ≡ length ob + length (varint (dif ol v)) = ap length eb ∙ length-append ob (varint (dif ol v)) in
+  ( ( o.0 ++ [ v ]
+    , eb ∙ subst (λ b. b ++ varint (dif ol v) ≡ coded 0 (o.0 ++ [ v ])) (sym o.1)
+            (subst (λ m. coded 0 o.0 ++ varint (dif m v) ≡ coded 0 (o.0 ++ [ v ])) (sym o.2) (sym (snoc-coded 0 o.0 v)))
+    , el ∙ sym (snoc-last 0 o.0 v)
+    , snoc-fits o.0 v o.3 vf )
+  , omega only (grow, varint-le5 (dif ol v)) )
+
+-- The codes of the bytes after a push.
+pub pushed-codes :
+    (ob nb : List ℕ) (ol v : ℕ) → nb ≡ ob ++ varint (dif ol v) → Outs ob ol → v < 2 ^ 32 →
+    codes_of nb ≡ codes_of ob ++ [ v ]
+pushed-codes ob nb ol v eb o vf =
+  let before : codes_of ob ≡ o.0 = codes-of ob o.0 o.1 o.3 in
+  let bytes : nb ≡ coded 0 (o.0 ++ [ v ]) =
+    eb ∙ subst (λ b. b ++ varint (dif ol v) ≡ coded 0 (o.0 ++ [ v ])) (sym o.1)
+      (subst (λ m. coded 0 o.0 ++ varint (dif m v) ≡ coded 0 (o.0 ++ [ v ])) (sym o.2) (sym (snoc-coded 0 o.0 v))) in
+  codes-of nb (o.0 ++ [ v ]) bytes (snoc-fits o.0 v o.3 vf) ∙ ap (λ l. l ++ [ v ]) (sym before)
+
+pub rank-pushed :
+    (p j : ℕ) (ob nb : List ℕ) (ol v : ℕ) → nb ≡ ob ++ varint (dif ol v) → Outs ob ol → v < 2 ^ 32 →
+    rank_in p j (codes_of nb) ≡ max (rank_in p j (codes_of ob)) (gives p j v)
+rank-pushed p j ob nb ol v eb o vf =
+  let c = pushed-codes ob nb ol v eb o vf in
+  let a = rank_in-append p j (codes_of ob) [ v ] in
+  let one : rank_in p j [ v ] ≡ max (gives p j v) 0 = refl in
+  ap (rank_in p j) c ∙ a ∙ omega only (one)
+
+-- The steps of the content, as numbers.
+pub step-take :
+    (O g H H2 R D D2 tot : ℕ) → max O (max H (max R D)) ≡ tot → D ≡ max g D2 → (H2 ≡ H) ⊎ ((H2 ≡ 0) × (H ≡ g)) →
+    max (max O g) (max H2 (max R D2)) ≡ tot
+step-take O g H H2 R D D2 tot e d h = elim h [ | inl s ↦ omega only (e, d, s) | inr s ↦ omega only (e, d, s.0, s.1) ]
+
+pub step-code : (O g R D tot : ℕ) → max O (max g (max R D)) ≡ tot → max (max O g) (max 0 (max R D)) ≡ tot
+step-code O g R D tot e = omega only (e)
+
+pub step-read : (O g R R2 D tot : ℕ) → max O (max 0 (max R D)) ≡ tot → R ≡ max g R2 → max O (max g (max R2 D)) ≡ tot
+step-read O g R R2 D tot e r = omega only (e, r)
+
+pub drop-cons : (T : List ℕ) (i : ℕ) → i < length T → drop i T ≡ get_or T i 0 ∷ drop (suc i) T
+drop-cons [] i lt = absurd (omega only (lt))
+drop-cons (x ∷ xs) zero lt = refl
+drop-cons (x ∷ xs) (suc i) lt = drop-cons xs i (omega only (lt))
+
+pub drop-end : (T : List ℕ) (i : ℕ) → length T ≤ i → drop i T ≡ []
+drop-end [] zero le = refl
+drop-end [] (suc i) le = refl
+drop-end (x ∷ xs) zero le = absurd (omega only (le))
+drop-end (x ∷ xs) (suc i) le = drop-end xs i (omega only (le))
+
+-- What the reader has left, after it reads one code.
+pub read-next :
+    (S : List ℕ) (at at2 last c : ℕ) (rest : List ℕ) → last < 2 ^ 32 → c < 2 ^ 32 → Fits rest →
+    drop at S ≡ coded last (c ∷ rest) → drop at2 S ≡ coded c rest →
+    decoded last 0 0 (drop at S) ≡ c ∷ decoded c 0 0 (drop at2 S)
+read-next S at at2 last c rest lf cf f e1 e2 =
+  ap (decoded last 0 0) e1 ∙ decoded-coded last (c ∷ rest) lf (cf, f)
+    ∙ ap (λ l. c ∷ l) (sym (ap (decoded c 0 0) e2 ∙ decoded-coded c rest cf f))
+
+pub sketch-merge_codes-next-value-then-at-len-requires {𝓁} : sketch-merge_codes-next-value-then-at-len-requires-goal {𝓁}
+sketch-merge_codes-next-value-then-at-len-requires known =
+  let inv = known.loop-i.invariant in
+  let lt : known.loop-i.at < length known.args.sparse.old.buf =
+    omega only (known.if-at-len-then-not-have.is, known.len-then-not-have.ensures.value) in
+  let a = ahead known.args.sparse.old.buf known.loop-i.at known.loop-i.last 0 inv.2.0 lt inv.2.1 inv.2.2 in
+  (a.0, a.1, a.3, a.2)
+
+pub sketch-merge_codes-loop-i-preserved-2 {𝓁} : sketch-merge_codes-loop-i-preserved-2-goal {𝓁}
+sketch-merge_codes-loop-i-preserved-2 known =
+  let inv = known.loop-i.invariant in
+  let T = known.borrow-deref_mut.new in
+  let S = known.args.sparse.old.buf in
+  let i = known.loop-i.i in
+  let at = known.loop-i.at in
+  let last = known.loop-i.last in
+  let took : known.if-i-len-then-have-2.take_set ≡ true → i < length T = λ t.
+    elim known.if-i-len-then-have-2.branch [
+      | inl x ↦ absurd (grind_qf only (t, x.take_set-is))
+      | inr x ↦ omega only (x.if-i-len-then-have-2.is, known.len-then-have-2.ensures.value)
+    ] in
+  let held : known.if-i-len-then-have-2.take_set ≡ false → known.loop-i.have ≡ true = λ t.
+    elim known.if-i-len-then-have-2.branch [
+      | inl x ↦
+          elim known.after-if-i-len-2.branch [
+            | inl z ↦
+                absurd (omega only (z.if-i-len.is, x.if-i-len-then-have-2.is, known.len-3.ensures.value,
+                  known.len-then-have-2.ensures.value))
+            | inr z ↦ z.if-have.is
+          ]
+      | inr x ↦
+          elim x.if-not-have.branch [
+            | inl y ↦ absurd (grind_qf only (t, x.take_set-is, y.take_set-is))
+            | inr y ↦ y.if-not-have.is
+          ]
+    ] in
+  let p = known.args.precision in
+  let code = known.loop-i.code in
+  let tot : ℕ → ℕ = λ j. max (rank_in p j (codes_of S)) (rank_in p j known.args.tmpset.old) in
+  let s1 :
+      (known.if-take_set.i ≤ length T) × Outs known.if-take_set.buf.buf known.if-take_set.buf.last
+        × (length known.if-take_set.buf.buf ≤ 5 * (known.if-take_set.i + at))
+        × (known.if-take_set.have ≡ true → length known.if-take_set.buf.buf + 5 ≤ 5 * (known.if-take_set.i + at))
+        × ((j : ℕ) →
+            max (rank_in p j (codes_of known.if-take_set.buf.buf))
+                (max (cond known.if-take_set.have (gives p j code) 0)
+                  (max (rank_in p j (decoded last 0 0 (drop at S))) (rank_in p j (drop known.if-take_set.i T))))
+              ≡ tot j)
+        × (0 < known.if-take_set.i → (j : ℕ) →
+            gives p j (get_or T (known.if-take_set.i - 1) 0) ≤ rank_in p j (codes_of known.if-take_set.buf.buf)) =
+    elim known.if-take_set.branch [
+      | inl w ↦
+          let lt = took w.if-take_set.is in
+          let sc = w.element-value.value in
+          let same : w.deref-set_code.result.now ≡ T = w.deref-set_code.ensures.value in
+          let at_i : sc ≡ get_or T i 0 = elem-is T i sc (subst (λ l. get_elem? l i ≡ Some sc) same w.element-value.is) in
+          let pu = pushed _ _ _ _ _ w.push.ensures.bytes w.push.ensures.last inv.3 w.ranges-set_code.set_code in
+          let i1 : known.if-take_set.i ≡ i + 1 = w.i-is ∙ w.i.is in
+          let si : suc i ≡ i + 1 = omega in
+          let ii : i + 1 - 1 ≡ i = omega in
+          rw (w.buf-is, i1)
+            ( omega only (lt)
+            , pu.0
+            , omega only (pu.1, inv.4)
+            , λ h. elim w.after-if-have.branch [
+                | inl u ↦ absurd (grind_qf only (h, w.have-is, u.have-is))
+                | inr u ↦ omega only (pu.1, inv.5 (sym u.have-is ∙ sym w.have-is ∙ h))
+              ]
+            , λ j.
+                let o1 = rank-pushed p j _ _ _ sc w.push.ensures.bytes inv.3 w.ranges-set_code.set_code in
+                let dc : rank_in p j (drop i T) ≡ max (gives p j sc) (rank_in p j (drop (i + 1) T)) =
+                  ap (rank_in p j) (drop-cons T i lt) ∙ rw (at_i, si) refl in
+                let hh :
+                    (cond known.if-take_set.have (gives p j code) 0 ≡ cond known.loop-i.have (gives p j code) 0)
+                      ⊎ ((cond known.if-take_set.have (gives p j code) 0 ≡ 0)
+                          × (cond known.loop-i.have (gives p j code) 0 ≡ gives p j sc)) =
+                  elim w.after-if-have.branch [
+                    | inl u ↦
+                        inr (rw (w.have-is, u.have-is) refl, rw (u.if-have-then-take_set.is, u.if-set_code-code.is) refl)
+                    | inr u ↦ inl (rw (w.have-is, u.have-is) refl)
+                  ] in
+                rw o1 (step-take _ _ _ _ _ _ _ _ (inv.6 j) dc hh)
+            , λ _ j.
+                let o1 = rank-pushed p j _ _ _ sc w.push.ensures.bytes inv.3 w.ranges-set_code.set_code in
+                let g : gives p j sc ≡ gives p j (get_or T i 0) = ap (gives p j) at_i in
+                rw (o1, ii) (omega only (g)) )
+      | inr w ↦
+          let hv = held w.if-take_set.is in
+          let pu = pushed _ _ _ _ _ w.push-else-take_set.ensures.bytes w.push-else-take_set.ensures.last inv.3
+            known.ranges-loop-i.code in
+          rw (w.buf-is, w.i-is)
+            ( inv.0, pu.0, omega only (pu.1, inv.5 hv), λ h. absurd (grind_qf only (h, w.have-is))
+            , λ j.
+                let o1 = rank-pushed p j _ _ _ code w.push-else-take_set.ensures.bytes inv.3 known.ranges-loop-i.code in
+                let iv = rw hv at inv.6 j in
+                rw (o1, w.have-is) (step-code _ _ _ _ _ iv)
+            , λ pos j.
+                let o1 = rank-pushed p j _ _ _ code w.push-else-take_set.ensures.bytes inv.3 known.ranges-loop-i.code in
+                rw o1 (omega only (inv.7 pos j)) )
+    ] in
+  elim known.after-if-not-have.branch [
+    | inl r ↦
+        let lt : at < length S = omega only (r.if-at-len-then-not-have.is, r.len-then-not-have.ensures.value) in
+        let a = ahead S at last 0 inv.2.0 lt inv.2.1 inv.2.2 in
+        let n = r.next-value-then-at-len.ensures.value a.0 a.1 a.3 a.2 in
+        let v = varint (dif last a.0) in
+        let e : drop at S ≡ v ++ coded a.0 a.1 = a.2 in
+        let size : length (drop at S) ≡ length (v ++ coded a.0 a.1) = ap length e in
+        let moved : drop (at + length v) S ≡ coded a.0 a.1 = drop-step S v (coded a.0 a.1) at e in
+        let at2 : known.after-if-not-have.at ≡ at + length v = r.at-is ∙ n.1 in
+        let l2 : known.after-if-not-have.last ≡ a.0 = r.last-is ∙ n.0 in
+        let c2 : known.after-if-not-have.code ≡ a.0 = r.code-is ∙ n.0 in
+        let one = varint-nonempty (dif last a.0) in
+        let rd = read-next S at (at + length v) last a.0 a.1 known.ranges-loop-i.last a.3 a.4 a.2 moved in
+        rw (at2, l2, c2, r.have-is)
+          ( s1.0
+          , omega only (size, length-drop at S, length-append v (coded a.0 a.1), lt)
+          , (a.1, moved, a.4)
+          , s1.1
+          , omega only (s1.2, one)
+          , λ _. omega only (s1.2, one)
+          , λ j.
+              let iv = rw r.if-not-have-then-have.is at s1.4 j in
+              step-read _ _ _ _ _ _ iv (ap (rank_in p j) rd)
+          , s1.5
+          , λ h. absurd (grind_qf only (h)) )
+    | inr r ↦ rw (r.at-is, r.last-is, r.have-is, r.code-is) (s1.0, inv.1, inv.2, s1.1, s1.2, s1.3, s1.4, s1.5
+        , λ h. elim r.not-then-not-have.branch [
+            | inl u ↦ absurd (grind_qf only (h, u.if-not-have-then-have.is))
+            | inr u ↦ omega only (u.if-at-len-then-not-have.is, u.len-then-not-have.ensures.value)
+          ])
+  ]
+
+pub sketch-merge_codes-loop-i-init {𝓁} : sketch-merge_codes-loop-i-init-goal {𝓁}
+sketch-merge_codes-loop-i-init known =
+  let S = known.args.sparse.old.buf in
+  let T = known.borrow-deref_mut.new in
+  let p = known.args.precision in
+  let cd = known.requires.2 in
+  let e = known.with_capacity-buf.ensures.value in
+  let perm : (j : ℕ) → rank_in p j (drop 0 T) ≡ rank_in p j known.args.tmpset.old = λ j.
+    let b : known.deref_mut.result.old ≡ known.args.tmpset.old = known.deref_mut.ensures.before in
+    let a : known.deref_mut.result.new ≡ T = known.deref_mut.ensures.after in
+    rw (sym b, sym a) (sym (rank_in-moves p j known.sort_unstable.ensures.moves)) in
+  let s0 : drop 0 S ≡ coded 0 cd.0 = cd.1 in
+  elim known.if-at-len.branch [
+    | inl w ↦
+        let lt : 0 < length S = omega only (w.if-at-len.is, known.len-2.ensures.value) in
+        let a = ahead S 0 0 0 cd.0 lt s0 cd.3 in
+        let n = w.next-value.ensures.value a.0 a.1 a.3 a.2 in
+        let v = varint (dif 0 a.0) in
+        let size : length (drop 0 S) ≡ length (v ++ coded a.0 a.1) = ap length a.2 in
+        let moved : drop (0 + length v) S ≡ coded a.0 a.1 = drop-step S v (coded a.0 a.1) 0 a.2 in
+        let rd = read-next S 0 (0 + length v) 0 a.0 a.1 (omega) a.3 a.4 a.2 moved in
+        let one = varint-nonempty (dif 0 a.0) in
+        rw (w.code-is, w.at-is, w.last-is, w.have-is, n.0, n.1)
+          ( omega
+          , omega only (size, length-drop 0 S, length-append v (coded a.0 a.1))
+          , (a.1, moved, a.4)
+          , ([], e.0, e.1, tt)
+          , rw e.0 (omega)
+          , λ _. rw e.0 (omega only (one))
+          , λ j.
+              let r1 : rank_in p j (codes_of S) ≡ max (gives p j a.0) (rank_in p j (decoded a.0 0 0 (drop (0 + length v) S))) =
+                ap (rank_in p j) rd in
+              rw e.0 (omega only (r1, perm j))
+          , λ pos. absurd (omega only (pos))
+          , λ h. absurd (grind_qf only (h)) )
+    | inr w ↦
+        rw (w.code-is, w.at-is, w.last-is, w.have-is)
+          ( omega, omega, (cd.0, s0, cd.3), ([], e.0, e.1, tt), rw e.0 (omega), λ h. absurd (grind_qf only (h))
+          , λ j. rw e.0 (omega only (perm j))
+          , λ pos. absurd (omega only (pos))
+          , λ _. omega only (w.if-at-len.is, known.len-2.ensures.value) )
+  ]
+
+pub sketch-merge_codes-loop-i-preserved {𝓁} : sketch-merge_codes-loop-i-preserved-goal {𝓁}
+sketch-merge_codes-loop-i-preserved known =
+  let inv = known.loop-i.invariant in
+  let T = known.borrow-deref_mut.new in
+  let i = known.loop-i.i in
+  let p = known.args.precision in
+  let lt : i < length T = omega only (known.if-i-len-then-have.is, known.len-then-have.ensures.value) in
+  let d1 : known.deref.result.now ≡ T = known.deref.ensures.value in
+  let d2 : known.deref-then-i-gt0.result.now ≡ T = known.deref-then-i-gt0.ensures.value in
+  let x1 : known.element-value.value ≡ get_or T i 0 =
+    elem-is T i _ (subst (λ l. get_elem? l i ≡ Some known.element-value.value) d1 known.element-value.is) in
+  let x2 : known.element-value-2.value ≡ get_or T (i - 1) 0 =
+    elem-is T (i - 1) _ (subst (λ l. get_elem? l (i - 1) ≡ Some known.element-value-2.value) d2 known.element-value-2.is) in
+  let same : get_or T i 0 ≡ get_or T (i - 1) 0 = sym x1 ∙ known.if-deref-deref.is ∙ x2 in
+  let si : suc i ≡ i + 1 = omega in
+  let ii : i + 1 - 1 ≡ i = omega in
+  let g : (j : ℕ) → gives p j (get_or T i 0) ≤ rank_in p j (codes_of known.loop-i.buf.buf) = λ j.
+    rw same (inv.7 known.if-i-gt0.is j) in
+  rw known.i.is
+    ( omega only (lt)
+    , inv.1, inv.2, inv.3
+    , omega only (inv.4)
+    , λ h. omega only (inv.5 h)
+    , λ j.
+        let dc : rank_in p j (drop i T) ≡ max (gives p j (get_or T i 0)) (rank_in p j (drop (i + 1) T)) =
+          ap (rank_in p j) (drop-cons T i lt) ∙ rw si refl in
+        omega only (inv.6 j, dc, g j)
+    , λ _ j. rw ii (g j)
+    , inv.8 )
+
+pub sketch-merge_codes-returns-clause-content {𝓁} : sketch-merge_codes-returns-clause-content-goal {𝓁}
+sketch-merge_codes-returns-clause-content known = λ j.
+  let inv = known.loop-i.invariant in
+  let T = known.borrow-deref_mut.new in
+  let S = known.args.sparse.old.buf in
+  let p = known.args.precision in
+  let i = known.loop-i.i in
+  let at = known.loop-i.at in
+  let le : length T ≤ i = omega only (known.if-i-len.is, known.len-3.ensures.value) in
+  let nh : known.loop-i.have ≡ false = known.if-have.is in
+  let d1 : drop at S ≡ [] = drop-end S at (inv.8 nh) in
+  let d2 : drop i T ≡ [] = drop-end T i le in
+  let iv = rw (nh, d1, d2) at inv.6 j in
+  rw known.end-sparse (omega only (iv))
+
+pub sketch-merge_codes-loop-i-smaller-2 {𝓁} : sketch-merge_codes-loop-i-smaller-2-goal {𝓁}
+sketch-merge_codes-loop-i-smaller-2 known =
+  let inv = known.loop-i.invariant in
+  let T = known.borrow-deref_mut.new in
+  let S = known.args.sparse.old.buf in
+  let i = known.loop-i.i in
+  let at = known.loop-i.at in
+  let last = known.loop-i.last in
+  let took : known.if-i-len-then-have-2.take_set ≡ true → i < length T = λ t.
+    elim known.if-i-len-then-have-2.branch [
+      | inl x ↦ absurd (grind_qf only (t, x.take_set-is))
+      | inr x ↦ omega only (x.if-i-len-then-have-2.is, known.len-then-have-2.ensures.value)
+    ] in
+  let held : known.if-i-len-then-have-2.take_set ≡ false → known.loop-i.have ≡ true = λ t.
+    elim known.if-i-len-then-have-2.branch [
+      | inl x ↦
+          elim known.after-if-i-len-2.branch [
+            | inl z ↦
+                absurd (omega only (z.if-i-len.is, x.if-i-len-then-have-2.is, known.len-3.ensures.value,
+                  known.len-then-have-2.ensures.value))
+            | inr z ↦ z.if-have.is
+          ]
+      | inr x ↦
+          elim x.if-not-have.branch [
+            | inl y ↦ absurd (grind_qf only (t, x.take_set-is, y.take_set-is))
+            | inr y ↦ y.if-not-have.is
+          ]
+    ] in
+  let dec1 :
+      2 * (length T - known.if-take_set.i) + cond known.if-take_set.have 1 0 < 2 * (length T - i) + cond known.loop-i.have 1 0 =
+    elim known.if-take_set.branch [
+      | inl w ↦
+          let lt = took w.if-take_set.is in
+          let i1 : known.if-take_set.i ≡ i + 1 = w.i-is ∙ w.i.is in
+          elim w.after-if-have.branch [
+            | inl u ↦ rw (i1, w.have-is, u.have-is) (omega only (lt))
+            | inr u ↦ rw (i1, w.have-is, u.have-is) (omega only (lt))
+          ]
+      | inr w ↦ rw (w.i-is, w.have-is, held w.if-take_set.is) (omega)
+    ] in
+  let goal :
+      2 * (length T - known.if-take_set.i) + 2 * (length S - known.after-if-not-have.at) + cond known.after-if-not-have.have 1 0
+        < 2 * (length T - i) + 2 * (length S - at) + cond known.loop-i.have 1 0 =
+    elim known.after-if-not-have.branch [
+      | inl r ↦
+          let lt : at < length S = omega only (r.if-at-len-then-not-have.is, r.len-then-not-have.ensures.value) in
+          let a = ahead S at last 0 inv.2.0 lt inv.2.1 inv.2.2 in
+          let n = r.next-value-then-at-len.ensures.value a.0 a.1 a.3 a.2 in
+          let v = varint (dif last a.0) in
+          let size : length (drop at S) ≡ length (v ++ coded a.0 a.1) = ap length a.2 in
+          let at2 : known.after-if-not-have.at ≡ at + length v = r.at-is ∙ n.1 in
+          let one = varint-nonempty (dif last a.0) in
+          let d1 = rw r.if-not-have-then-have.is at dec1 in
+          rw (at2, r.have-is) (omega only (d1, one, size, length-drop at S, length-append v (coded a.0 a.1), lt))
+      | inr r ↦ rw (r.at-is, r.have-is) (omega only (dec1))
+    ] in
+  goal

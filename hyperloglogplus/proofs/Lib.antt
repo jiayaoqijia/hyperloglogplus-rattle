@@ -1,0 +1,24 @@
+-- Copyright 2026 The hyperloglogplus-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub mod Words
+pub mod Ranks
+pub mod Varint
+pub mod Registers
+pub mod Codes
+pub mod Content
+pub mod MergeContent
+pub mod Encoding
+pub mod Sparse
+pub mod Sketch
+pub mod Merging
+pub mod Merge
+pub mod Theorems
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.hyperloglogplus.crate.proofs.Theorems use sketch_of-again, sketch_of-append, sketch_of-moves
+
+pub ruleset default_tactic = (auto)

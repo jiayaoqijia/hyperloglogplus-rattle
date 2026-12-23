@@ -1,0 +1,20 @@
+-- Copyright 2026 The hyperloglogplus-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- What merging does to the content: lemmas for the loops of `merge`.
+
+from RattleGenerated.Prelude use ThisTarget
+mod MergeContent ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    List, None, Some, [], drop, inl, inr, length, max, refl, ℕ, ◌+◌, ◌<◌, ◌≡◌, ◌∷◌, ◌⊎◌
+from native.List use get_elem?
+from Rattle.hyperloglogplus.crate.proofs.Encoding use some-inj
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- The item at j heads what is left from j on.
+pub drop-at : (T : List ℕ) (j x : ℕ) → get_elem? T j ≡ Some x → drop j T ≡ x ∷ drop (suc j) T
+drop-at [] j x e = absurd (cc e)
+drop-at (y ∷ T) zero x e = ap (λ v. v ∷ T) (some-inj y x e)
+drop-at (y ∷ T) (suc j) x e = drop-at T j x e

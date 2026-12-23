@@ -1,0 +1,111 @@
+-- Copyright 2026 The hyperloglogplus-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- The answers for reading the sparse list into registers.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Sparse ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    List, [], drop, inl, inr, length, refl, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌++◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌⊎◌
+from Rattle.hyperloglogplus.crate.needs use
+    sketch-to_registers-loop-at-preserved-goal, sketch-to_registers-loop-at-smaller-goal,
+    sketch-to_registers-next-code-requires-goal,
+    sketch-to_registers-with_count-registers-requires-goal
+from Rattle.hyperloglogplus.crate.proofs.Codes use code-fits, drop-step, index-fits, rank-small
+from Rattle.hyperloglogplus.crate.proofs.Content use decoded-coded, pass-over, read-in
+from Rattle.hyperloglogplus.specs use
+    Fits, IsCode, code_index, code_zeros, coded, decoded, dense_rank, dif, gives, index, rank, rank_in, varint
+from RattleGenerated.Prelude use max
+from native.Bits use two-pow-le-two-pow
+from native.List use length-append, length-drop
+from std.Path use ap, subst, sym, ◌∙◌
+
+pub varint-nonempty : (d : ℕ) → 1 ≤ length (varint d)
+varint-nonempty d = grind
+
+-- Where the reader stands has a code ahead of it.
+pub ahead :
+    (buf : List ℕ) (at last p : ℕ) (cs : List ℕ) → at < length buf → drop at buf ≡ coded last cs → Fits cs →
+    (c : ℕ) × (rest : List ℕ) × (drop at buf ≡ coded last (c ∷ rest)) × (c < 2 ^ 32) × Fits rest
+ahead buf at last p [] lt e all =
+  let z : length (drop at buf) ≡ 0 = ap length e in
+  absurd (omega only (lt, z, length-drop at buf))
+ahead buf at last p (c ∷ rest) lt e all = (c, rest, e, all.0, all.1)
+
+pub sketch-to_registers-with_count-registers-requires {𝓁} : sketch-to_registers-with_count-registers-requires-goal {𝓁}
+sketch-to_registers-with_count-registers-requires known =
+  omega only (known.requires.2, two-pow-le-two-pow known.args.precision 26 (omega only (known.requires.1)))
+
+pub sketch-to_registers-next-code-requires {𝓁} : sketch-to_registers-next-code-requires-goal {𝓁}
+sketch-to_registers-next-code-requires known =
+  let inv = known.loop-at.invariant in
+  let lt : known.loop-at.at < length known.args.sparse.now.buf = omega only (known.loop-at-test.is, known.len.ensures.value) in
+  let a = ahead known.args.sparse.now.buf known.loop-at.at known.loop-at.last known.args.precision inv.2.0 lt inv.2.1 inv.2.2 in
+  (a.0, a.1, a.3, a.2)
+
+pub sketch-to_registers-loop-at-preserved {𝓁} : sketch-to_registers-loop-at-preserved-goal {𝓁}
+sketch-to_registers-loop-at-preserved known =
+  let inv = known.loop-at.invariant in
+  let p = known.args.precision in
+  let buf = known.args.sparse.now.buf in
+  let at = known.loop-at.at in
+  let lt : at < length buf = omega only (known.loop-at-test.is, known.len.ensures.value) in
+  let a = ahead buf at known.loop-at.last p inv.2.0 lt inv.2.1 inv.2.2 in
+  let n = known.next-code.ensures.value a.0 a.1 a.3 a.2 in
+  let v = varint (dif known.loop-at.last a.0) in
+  let e : drop at buf ≡ v ++ coded a.0 a.1 = a.2 in
+  let size : length (drop at buf) ≡ length (v ++ coded a.0 a.1) = ap length e in
+  let moved : drop (at + length v) buf ≡ coded a.0 a.1 = drop-step buf v (coded a.0 a.1) at e in
+  ( elim known.after-if-index-count.branch [
+      | inl w ↦ ap (λ r. r.count) w.registers-is ∙ w.set_greater.ensures.count ∙ inv.0
+      | inr w ↦ ap (λ r. r.count) w.registers-is ∙ inv.0
+    ]
+  , omega only (n.1, size, length-drop at buf, length-append v (coded a.0 a.1), lt)
+  , (a.1, subst (λ k. drop k buf ≡ coded known.next-code.result.0 a.1) (sym n.1)
+            (subst (λ c. drop (at + length v) buf ≡ coded c a.1) (sym n.0) moved), a.4)
+  , λ j.
+      let cl : known.loop-at.last < 2 ^ 32 = known.ranges-loop-at.last in
+      let dec0 : decoded known.loop-at.last 0 0 (drop at buf) ≡ a.0 ∷ a.1 =
+        ap (decoded known.loop-at.last 0 0) a.2 ∙ decoded-coded known.loop-at.last (a.0 ∷ a.1) cl (a.3, a.4) in
+      let dec1 : decoded known.next-code.result.0 0 0 (drop known.next-code.result.1 buf) ≡ a.1 =
+        rw (n.0, n.1) (ap (decoded a.0 0 0) moved ∙ decoded-coded a.0 a.1 a.3 a.4) in
+      let parts = known.decode_hash-zeros.ensures.parts in
+      let count : known.args.count ≡ 2 ^ p = known.requires.2 in
+      let old = known.loop-at.registers.buf in
+      let step : dense_rank p known.after-if-index-count.registers.buf j ≡ max (dense_rank p old j) (gives p j a.0) =
+        elim known.after-if-index-count.branch [
+          | inl w ↦
+              let ix : known.decode_hash-zeros.result.1 < 2 ^ p = rw count at w.if-index-count.is in
+              ap (λ r. dense_rank p r.buf j) w.registers-is
+                ∙ read-in p a.0 j _ _ old _ (parts.0 ∙ ap (code_zeros p) n.0) (parts.1 ∙ ap (code_index p) n.0) ix
+                    w.if-zeros-lt64.is w.set_greater.ensures.values
+          | inr w ↦
+              let ez : known.decode_hash-zeros.result.0 ≡ code_zeros p a.0 = parts.0 ∙ ap (code_zeros p) n.0 in
+              let ex : known.decode_hash-zeros.result.1 ≡ code_index p a.0 = parts.1 ∙ ap (code_index p) n.0 in
+              let miss : (code_index p a.0 < 2 ^ p) × (code_zeros p a.0 < 64) → ⊥ = λ both.
+                elim w.not-then-index-count.branch [
+                  | inl u ↦ absurd (omega only (u.if-index-count.is, ex, count, both.0))
+                  | inr u ↦ absurd (omega only (u.if-zeros-lt64.is, ez, both.1))
+                ] in
+              ap (λ r. dense_rank p r.buf j) w.registers-is ∙ pass-over p a.0 j old miss
+        ] in
+      let total = inv.3 j in
+      let rc : rank_in p j (a.0 ∷ a.1) ≡ max (gives p j a.0) (rank_in p j a.1) = refl in
+      let total2 = rw dec0 at total in
+      rw (dec1, step) (omega only (total2, rc)) )
+
+pub sketch-to_registers-loop-at-smaller {𝓁} : sketch-to_registers-loop-at-smaller-goal {𝓁}
+sketch-to_registers-loop-at-smaller known =
+  let inv = known.loop-at.invariant in
+  let p = known.args.precision in
+  let buf = known.args.sparse.now.buf in
+  let at = known.loop-at.at in
+  let lt : at < length buf = omega only (known.loop-at-test.is, known.len.ensures.value) in
+  let a = ahead buf at known.loop-at.last p inv.2.0 lt inv.2.1 inv.2.2 in
+  let n = known.next-code.ensures.value a.0 a.1 a.3 a.2 in
+  let v = varint (dif known.loop-at.last a.0) in
+  let e : drop at buf ≡ v ++ coded a.0 a.1 = a.2 in
+  let size : length (drop at buf) ≡ length (v ++ coded a.0 a.1) = ap length e in
+  omega only (n.1, size, length-drop at buf, length-append v (coded a.0 a.1), lt, varint-nonempty (dif known.loop-at.last a.0))

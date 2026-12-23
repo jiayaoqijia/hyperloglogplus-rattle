@@ -1,0 +1,428 @@
+-- Copyright 2026 The hyperloglogplus-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- The answers for the hash parts and the codes, with facts that split the precision into its values, where `omega`
+-- can divide by the powers.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Codes ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use log2, suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Some, [], bit_and, bit_or, cond, eqb, false, inl, inr, length, max, refl, true, ℕ, ◌%◌, ◌*◌,
+    ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from Rattle.hyperloglogplus.crate.needs use
+    sketch-decode_hash-returns-goal, sketch-decode_hash-returns-then-code-eq1-goal, sketch-dense_parts-returns-goal,
+    sketch-encode_hash-returns-goal, sketch-encode_hash-returns-then-dif-eq0-goal
+from Rattle.hyperloglogplus.crate.proofs.Ranks use log2-of, log2-shift, rank-is
+from Rattle.hyperloglogplus.specs use IsCode, encoded, index, rank, rank_of
+from native.List use drop-drop, drop_left
+from RattleGenerated.Prelude use drop, ◌++◌
+from Rattle.core.specs.Numbers.Bits use LeadingZeros
+from native.Nat use mul-le-mul_right
+from native.Bits use
+    bit_and-le_right, bit_and-mod-two-pow, bit_or-add-bit_and, two-pow-pos, log2_self-le, mul-two-pow-bit_and, two-pow-le-two-pow, two-pow-lt-two-pow
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- Shifting a hash up by k keeps its 64 - k low bits.
+pub shifted : (k h : ℕ) → 4 ≤ k → k ≤ 25 → h < 2 ^ 64 → h * 2 ^ k % 2 ^ 64 ≡ h % 2 ^ (64 - k) * 2 ^ k
+shifted (suc (suc (suc (suc zero)))) h a b c = omega
+shifted (suc (suc (suc (suc (suc zero))))) h a b c = omega
+shifted (suc (suc (suc (suc (suc (suc zero)))))) h a b c = omega
+shifted (suc (suc (suc (suc (suc (suc (suc zero))))))) h a b c = omega
+shifted (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))) h a b c = omega
+shifted (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))) h a b c = omega
+shifted (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))) h a b c = omega
+shifted (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))) h a b c = omega
+shifted (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))) h a b c = omega
+shifted (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))))) h a b c = omega
+shifted (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))))) h a b c = omega
+shifted (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))))))) h a b c = omega
+shifted (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))))))) h a b c = omega
+shifted (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))))))))) h a b c = omega
+shifted (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))))))))) h a b c = omega
+shifted (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))))))))))) h a b c = omega
+shifted (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))))))))))) h a b c = omega
+shifted (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))))))))))))) h a b c = omega
+shifted (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))))))))))))) h a b c = omega
+shifted (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))))))))))))))) h a b c = omega
+shifted (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))))))))))))))) h a b c = omega
+shifted (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))))))))))))))))) h a b c = omega
+shifted k h a b c = absurd (omega only (a, b))
+
+-- The one below the shifted bits.
+pub one-below : (k : ℕ) → 1 ≤ k → k ≤ 25 → 1 * 2 ^ (k - 1) % 2 ^ 64 ≡ 2 ^ (k - 1)
+one-below (suc zero) a b = omega
+one-below (suc (suc zero)) a b = omega
+one-below (suc (suc (suc zero))) a b = omega
+one-below (suc (suc (suc (suc zero)))) a b = omega
+one-below (suc (suc (suc (suc (suc zero))))) a b = omega
+one-below (suc (suc (suc (suc (suc (suc zero)))))) a b = omega
+one-below (suc (suc (suc (suc (suc (suc (suc zero))))))) a b = omega
+one-below (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))) a b = omega
+one-below (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))) a b = omega
+one-below (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))) a b = omega
+one-below (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))) a b = omega
+one-below (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))) a b = omega
+one-below (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))))) a b = omega
+one-below (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))))) a b = omega
+one-below (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))))))) a b = omega
+one-below (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))))))) a b = omega
+one-below (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))))))))) a b = omega
+one-below (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))))))))) a b = omega
+one-below (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))))))))))) a b = omega
+one-below (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))))))))))) a b = omega
+one-below (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))))))))))))) a b = omega
+one-below (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))))))))))))) a b = omega
+one-below (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))))))))))))))) a b = omega
+one-below (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))))))))))))))) a b = omega
+one-below (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))))))))))))))))) a b = omega
+one-below k a b = absurd (omega only (a, b))
+
+pub or-one : (low k : ℕ) → 1 ≤ k → bit_or (low * 2 ^ k) (2 ^ (k - 1)) ≡ low * 2 ^ k + 2 ^ (k - 1)
+or-one low k one =
+  let below : 2 ^ (k - 1) < 2 ^ k = two-pow-lt-two-pow (k - 1) k (omega only (one)) in
+  omega only (bit_or-add-bit_and (low * 2 ^ k) (2 ^ (k - 1)), mul-two-pow-bit_and k low (2 ^ (k - 1)) below)
+
+-- What `(hash << k) | (1 << (k - 1))` is.
+pub rest-is :
+    (h k r : ℕ) → 4 ≤ k → k ≤ 25 → h < 2 ^ 64 → r ≡ bit_or (h * 2 ^ k % 2 ^ 64) (1 * 2 ^ (k - 1) % 2 ^ 64) →
+    r ≡ h % 2 ^ (64 - k) * 2 ^ k + 2 ^ (k - 1)
+rest-is h k r a b c is =
+  is ∙ ap (λ x. bit_or x (1 * 2 ^ (k - 1) % 2 ^ 64)) (shifted k h a b c)
+     ∙ ap (bit_or (h % 2 ^ (64 - k) * 2 ^ k)) (one-below k (omega only (a)) b)
+     ∙ or-one (h % 2 ^ (64 - k)) k (omega only (a))
+
+pub low-fits : (h k : ℕ) → 4 ≤ k → k ≤ 25 → h % 2 ^ (64 - k) < 2 ^ (64 - k)
+low-fits h(suc (suc (suc (suc zero)))) a b = omega
+low-fits h(suc (suc (suc (suc (suc zero))))) a b = omega
+low-fits h(suc (suc (suc (suc (suc (suc zero)))))) a b = omega
+low-fits h(suc (suc (suc (suc (suc (suc (suc zero))))))) a b = omega
+low-fits h(suc (suc (suc (suc (suc (suc (suc (suc zero)))))))) a b = omega
+low-fits h(suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))) a b = omega
+low-fits h(suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))) a b = omega
+low-fits h(suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))) a b = omega
+low-fits h(suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))) a b = omega
+low-fits h(suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))))) a b = omega
+low-fits h(suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))))) a b = omega
+low-fits h(suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))))))) a b = omega
+low-fits h(suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))))))) a b = omega
+low-fits h(suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))))))))) a b = omega
+low-fits h(suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))))))))) a b = omega
+low-fits h(suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))))))))))) a b = omega
+low-fits h(suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))))))))))) a b = omega
+low-fits h(suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))))))))))))) a b = omega
+low-fits h(suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))))))))))))) a b = omega
+low-fits h(suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))))))))))))))) a b = omega
+low-fits h(suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))))))))))))))) a b = omega
+low-fits h(suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))))))))))))))))) a b = omega
+low-fits h k a b = absurd (omega only (a, b))
+
+pub sketch-dense_parts-returns {𝓁} : sketch-dense_parts-returns-goal {𝓁}
+sketch-dense_parts-returns known =
+  let h = known.args.hash in
+  let p = known.args.p in
+  let r = rest-is h p known.rest.result known.requires.0 (omega only (known.requires.1)) known.ranges.hash known.rest.is in
+  let lz = subst (λ n. LeadingZeros 64 n known.leading_zeros.result) r known.leading_zeros.ensures.value in
+  (known.index.is,
+   rank-is (h % 2 ^ (64 - p)) p known.leading_zeros.result (omega only (known.requires.0)) (omega only (known.requires.1))
+     (low-fits h p known.requires.0 (omega only (known.requires.1))) lz)
+
+-- Facts at each precision from 4 to 18.
+pub dif-is : (p h : ℕ) → 4 ≤ p → p ≤ 18 → h < 2 ^ 64 → h * 2 ^ p % 2 ^ 64 / 2 ^ (39 + p) ≡ h / 2 ^ 39 % 2 ^ (25 - p)
+dif-is (suc (suc (suc (suc zero)))) h a b c = omega
+dif-is (suc (suc (suc (suc (suc zero))))) h a b c = omega
+dif-is (suc (suc (suc (suc (suc (suc zero)))))) h a b c = omega
+dif-is (suc (suc (suc (suc (suc (suc (suc zero))))))) h a b c = omega
+dif-is (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))) h a b c = omega
+dif-is (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))) h a b c = omega
+dif-is (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))) h a b c = omega
+dif-is (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))) h a b c = omega
+dif-is (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))) h a b c = omega
+dif-is (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))))) h a b c = omega
+dif-is (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))))) h a b c = omega
+dif-is (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))))))) h a b c = omega
+dif-is (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))))))) h a b c = omega
+dif-is (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))))))))) h a b c = omega
+dif-is (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))))))))) h a b c = omega
+dif-is p h a b c = absurd (omega only (a, b))
+
+pub low-same : (p h : ℕ) → 4 ≤ p → p ≤ 18 → h / 2 ^ 39 % 2 ^ (25 - p) ≡ 0 → h % 2 ^ (64 - p) ≡ h % 2 ^ 39
+low-same (suc (suc (suc (suc zero)))) h a b c = omega
+low-same (suc (suc (suc (suc (suc zero))))) h a b c = omega
+low-same (suc (suc (suc (suc (suc (suc zero)))))) h a b c = omega
+low-same (suc (suc (suc (suc (suc (suc (suc zero))))))) h a b c = omega
+low-same (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))) h a b c = omega
+low-same (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))) h a b c = omega
+low-same (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))) h a b c = omega
+low-same (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))) h a b c = omega
+low-same (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))) h a b c = omega
+low-same (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))))) h a b c = omega
+low-same (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))))) h a b c = omega
+low-same (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))))))) h a b c = omega
+low-same (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))))))) h a b c = omega
+low-same (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))))))))) h a b c = omega
+low-same (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))))))))) h a b c = omega
+low-same p h a b c = absurd (omega only (a, b))
+
+pub low-split : (p h : ℕ) → 4 ≤ p → p ≤ 18 → h % 2 ^ (64 - p) ≡ h / 2 ^ 39 % 2 ^ (25 - p) * 2 ^ 39 + h % 2 ^ 39
+low-split (suc (suc (suc (suc zero)))) h a b = omega
+low-split (suc (suc (suc (suc (suc zero))))) h a b = omega
+low-split (suc (suc (suc (suc (suc (suc zero)))))) h a b = omega
+low-split (suc (suc (suc (suc (suc (suc (suc zero))))))) h a b = omega
+low-split (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))) h a b = omega
+low-split (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))) h a b = omega
+low-split (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))) h a b = omega
+low-split (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))) h a b = omega
+low-split (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))) h a b = omega
+low-split (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))))) h a b = omega
+low-split (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))))) h a b = omega
+low-split (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))))))) h a b = omega
+low-split (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))))))) h a b = omega
+low-split (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))))))))) h a b = omega
+low-split (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))))))))) h a b = omega
+low-split p h a b = absurd (omega only (a, b))
+
+pub idx-odd : (p a r : ℕ) → 4 ≤ p → p ≤ 18 → a < 2 ^ 25 → r < 64 → (a * 128 + r * 2 + 1) / 2 ^ (32 - p) ≡ a / 2 ^ (25 - p)
+idx-odd (suc (suc (suc (suc zero)))) a r x y z w = omega
+idx-odd (suc (suc (suc (suc (suc zero))))) a r x y z w = omega
+idx-odd (suc (suc (suc (suc (suc (suc zero)))))) a r x y z w = omega
+idx-odd (suc (suc (suc (suc (suc (suc (suc zero))))))) a r x y z w = omega
+idx-odd (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))) a r x y z w = omega
+idx-odd (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))) a r x y z w = omega
+idx-odd (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))) a r x y z w = omega
+idx-odd (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))) a r x y z w = omega
+idx-odd (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))) a r x y z w = omega
+idx-odd (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))))) a r x y z w = omega
+idx-odd (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))))) a r x y z w = omega
+idx-odd (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))))))) a r x y z w = omega
+idx-odd (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))))))) a r x y z w = omega
+idx-odd (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))))))))) a r x y z w = omega
+idx-odd (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))))))))) a r x y z w = omega
+idx-odd p a r x y z w = absurd (omega only (x, y))
+
+pub top-is : (p h : ℕ) → 4 ≤ p → p ≤ 18 → h / 2 ^ (64 - p) ≡ h / 2 ^ 39 / 2 ^ (25 - p)
+top-is (suc (suc (suc (suc zero)))) h a b = omega
+top-is (suc (suc (suc (suc (suc zero))))) h a b = omega
+top-is (suc (suc (suc (suc (suc (suc zero)))))) h a b = omega
+top-is (suc (suc (suc (suc (suc (suc (suc zero))))))) h a b = omega
+top-is (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))) h a b = omega
+top-is (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))) h a b = omega
+top-is (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))) h a b = omega
+top-is (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))) h a b = omega
+top-is (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))) h a b = omega
+top-is (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))))) h a b = omega
+top-is (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))))) h a b = omega
+top-is (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))))))) h a b = omega
+top-is (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))))))) h a b = omega
+top-is (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))))))))) h a b = omega
+top-is (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))))))))) h a b = omega
+top-is p h a b = absurd (omega only (a, b))
+
+pub even-shift : (p a : ℕ) → 4 ≤ p → p ≤ 18 → a < 2 ^ 25 → a * 2 * 2 ^ (6 + p) % 2 ^ 32 ≡ a % 2 ^ (25 - p) * 2 ^ (7 + p)
+even-shift (suc (suc (suc (suc zero)))) a x y z = omega
+even-shift (suc (suc (suc (suc (suc zero))))) a x y z = omega
+even-shift (suc (suc (suc (suc (suc (suc zero)))))) a x y z = omega
+even-shift (suc (suc (suc (suc (suc (suc (suc zero))))))) a x y z = omega
+even-shift (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))) a x y z = omega
+even-shift (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))) a x y z = omega
+even-shift (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))) a x y z = omega
+even-shift (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))) a x y z = omega
+even-shift (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))) a x y z = omega
+even-shift (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))))) a x y z = omega
+even-shift (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))))) a x y z = omega
+even-shift (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))))))) a x y z = omega
+even-shift (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))))))) a x y z = omega
+even-shift (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))))))))) a x y z = omega
+even-shift (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))))))))) a x y z = omega
+even-shift p a x y z = absurd (omega only (x, y))
+
+pub idx-even : (p a : ℕ) → 4 ≤ p → p ≤ 18 → a < 2 ^ 25 → a * 2 * 2 ^ 6 % 2 ^ 32 / 2 ^ (32 - p) ≡ a / 2 ^ (25 - p)
+idx-even (suc (suc (suc (suc zero)))) a x y z = omega
+idx-even (suc (suc (suc (suc (suc zero))))) a x y z = omega
+idx-even (suc (suc (suc (suc (suc (suc zero)))))) a x y z = omega
+idx-even (suc (suc (suc (suc (suc (suc (suc zero))))))) a x y z = omega
+idx-even (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))) a x y z = omega
+idx-even (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))) a x y z = omega
+idx-even (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))) a x y z = omega
+idx-even (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))) a x y z = omega
+idx-even (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))) a x y z = omega
+idx-even (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))))) a x y z = omega
+idx-even (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))))) a x y z = omega
+idx-even (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))))))) a x y z = omega
+idx-even (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))))))) a x y z = omega
+idx-even (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))))))))) a x y z = omega
+idx-even (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))))))))) a x y z = omega
+idx-even p a x y z = absurd (omega only (x, y))
+
+pub log2-lt : (n k : ℕ) → 0 < n → n < 2 ^ k → log2 n < k
+log2-lt n k pos lt =
+  let a = log2_self-le n pos in
+  let cases : (log2 n < k) ⊎ (k ≤ log2 n) = omega in
+  elim cases [
+    | inl l ↦ l
+    | inr g ↦ absurd (omega only (two-pow-le-two-pow k (log2 n) g, a, lt))
+  ]
+
+-- The rank at precision 25 is at most 40.
+pub rank25-le : (h : ℕ) → rank 25 h ≤ 40
+rank25-le h = grind
+
+-- The fields of an odd code.
+pub pack : (a b : ℕ) → b < 64 → bit_or (bit_or (a * 2 ^ 7) (b * 2 ^ 1)) 1 ≡ a * 128 + b * 2 + 1
+pack a b small =
+  let inner : bit_and (a * 2 ^ 7) (b * 2 ^ 1) ≡ 0 = mul-two-pow-bit_and 7 a (b * 2 ^ 1) (omega only (small)) in
+  let low : bit_or (a * 2 ^ 7) (b * 2 ^ 1) ≡ a * 128 + b * 2 =
+    omega only (bit_or-add-bit_and (a * 2 ^ 7) (b * 2 ^ 1), inner) in
+  let even : a * 128 + b * 2 ≡ (a * 64 + b) * 2 ^ 1 = omega in
+  let one : bit_and ((a * 64 + b) * 2 ^ 1) 1 ≡ 0 = mul-two-pow-bit_and 1 (a * 64 + b) 1 (omega) in
+  ap (λ x. bit_or x 1) (low ∙ even)
+    ∙ omega only (bit_or-add-bit_and ((a * 64 + b) * 2 ^ 1) 1, one)
+    ∙ sym (ap (λ x. x + 1) even)
+
+-- A code is odd exactly when the bits from p to 25 are 0.
+pub odd-code : (a b : ℕ) → bit_and (a * 128 + b * 2 + 1) 1 ≡ 1
+odd-code a b =
+  let n = a * 128 + b * 2 + 1 in
+  let odd : n % 2 ^ 1 ≡ 1 = omega in
+  let m : bit_and n 1 % 2 ^ 1 ≡ 1 = bit_and-mod-two-pow 1 n 1 ∙ ap (λ x. bit_and x (1 % 2 ^ 1)) odd in
+  omega only (m, bit_and-le_right n 1)
+
+pub even-code : (a : ℕ) → bit_and (a * 2) 1 ≡ 0
+even-code a = let e : a * 2 ≡ a * 2 ^ 1 = omega in rw e (mul-two-pow-bit_and 1 a 1 (omega))
+
+pub sketch-encode_hash-returns-then-dif-eq0 {𝓁} : sketch-encode_hash-returns-then-dif-eq0-goal {𝓁}
+sketch-encode_hash-returns-then-dif-eq0 known =
+  let h = known.args.hash in
+  let p = known.args.p in
+  let key : h / 2 ^ 39 % 2 ^ (25 - p) ≡ 0 =
+    sym (dif-is p h known.requires.0 known.requires.1 known.ranges.hash) ∙ sym known.dif.is ∙ known.if-dif-eq0.is in
+  let r = rest-is h 25 known.rest.result (omega) (omega) known.ranges.hash known.rest.is in
+  let lz = subst (λ n. LeadingZeros 64 n known.leading_zeros.result) r known.leading_zeros.ensures.value in
+  let rk : known.zeros.result ≡ rank 25 h =
+    known.zeros.is ∙ rank-is (h % 2 ^ 39) 25 known.leading_zeros.result (omega) (omega) (omega) lz in
+  let idx : known.index.result ≡ h / 2 ^ 39 = known.index.is in
+  let small : known.zeros.result < 64 = omega only (rk, rank25-le h) in
+  let i128 : known.index.result * 2 ^ 7 % 2 ^ 32 ≡ known.index.result * 2 ^ 7 = omega only (idx, known.ranges.hash) in
+  let z2 : known.zeros.result * 2 ^ 1 % 2 ^ 32 ≡ known.zeros.result * 2 ^ 1 = omega only (small) in
+  rw (i128, z2) (pack known.index.result known.zeros.result small ∙ grind (idx, rk, key))
+
+pub sketch-encode_hash-returns {𝓁} : sketch-encode_hash-returns-goal {𝓁}
+sketch-encode_hash-returns known =
+  let h = known.args.hash in
+  let p = known.args.p in
+  let key : h / 2 ^ 39 % 2 ^ (25 - p) ≢ 0 = λ e.
+    known.if-dif-eq0.is (known.dif.is ∙ dif-is p h known.requires.0 known.requires.1 known.ranges.hash ∙ e) in
+  let idx : known.index.result ≡ h / 2 ^ 39 = known.index.is in
+  grind (idx, key, known.ranges.hash)
+
+-- The rank at precision p of a hash whose bits from p to 25 are 0, from its rank at precision 25.
+pub rank-from-25 : (p h : ℕ) → 4 ≤ p → p ≤ 18 → h / 2 ^ 39 % 2 ^ (25 - p) ≡ 0 → rank p h ≡ rank 25 h + (25 - p)
+rank-from-25 p h a b z =
+  let same = low-same p h a b z in
+  let low = h % 2 ^ 39 in
+  let fits : low < 2 ^ 39 = omega in
+  let cases : (low ≡ 0) ⊎ (0 < low) = omega in
+  elim cases [
+    | inl e ↦ grind (same, e)
+    | inr pos ↦ grind (same, log2-lt low 39 pos fits)
+  ]
+
+-- The rank at precision p of a hash whose bits from p to 25 are `key`, not 0.
+pub rank-from-key :
+    (p h : ℕ) → 4 ≤ p → p ≤ 18 → 0 < h / 2 ^ 39 % 2 ^ (25 - p) →
+    rank p h ≡ 25 - p - log2 (h / 2 ^ 39 % 2 ^ (25 - p))
+rank-from-key p h a b pos =
+  let key = h / 2 ^ 39 % 2 ^ (25 - p) in
+  let split = low-split p h a b in
+  let l = log2-shift key 39 (h % 2 ^ 39) pos (omega) in
+  let kl : log2 key < 25 - p = log2-lt key (25 - p) pos (omega) in
+  let l2 : log2 (h % 2 ^ (64 - p)) ≡ log2 key + 39 = ap log2 split ∙ l in
+  let nz : (h % 2 ^ (64 - p) ≡ 0) → ⊥ = λ e. absurd (omega only (split, e, pos, two-pow-pos 39)) in
+  grind (l2, kl, nz)
+
+pub sketch-decode_hash-returns-then-code-eq1 {𝓁} : sketch-decode_hash-returns-then-code-eq1-goal {𝓁}
+sketch-decode_hash-returns-then-code-eq1 known h fits is =
+  let p = known.args.p in
+  let a = known.requires.0 in
+  let b = known.requires.1 in
+  let key = h / 2 ^ 39 % 2 ^ (25 - p) in
+  let idx : h / 2 ^ 39 < 2 ^ 25 = omega only (fits) in
+  let cases : (key ≡ 0) ⊎ (key ≢ 0) = omega in
+  elim cases [
+    | inl z ↦
+        let code : known.args.code ≡ h / 2 ^ 39 * 128 + rank 25 h * 2 + 1 =
+          subst (λ k. known.args.code ≡ cond (eqb k 0) (h / 2 ^ 39 * 128 + rank 25 h * 2 + 1) (h / 2 ^ 39 * 2)) z is in
+        let r = rank25-le h in
+        let zs : known.zeros.result ≡ rank 25 h + (25 - p) = known.zeros.is ∙ rw code (omega only (r, idx)) in
+        let ix : known.index.result ≡ index p h =
+          known.index.is ∙ ap (λ c. c / 2 ^ (32 - p)) code ∙ idx-odd p (h / 2 ^ 39) (rank 25 h) a b idx (omega only (r))
+            ∙ sym (top-is p h a b) in
+        (zs ∙ sym (rank-from-25 p h a b z), ix)
+    | inr nz ↦
+        let code : known.args.code ≡ h / 2 ^ 39 * 2 = grind (is, nz) in
+        let ev : bit_and known.args.code 1 ≡ 0 = rw code (even-code (h / 2 ^ 39)) in
+        absurd (omega only (known.if-code-eq1.is, ev))
+  ]
+
+pub sketch-decode_hash-returns {𝓁} : sketch-decode_hash-returns-goal {𝓁}
+sketch-decode_hash-returns known h fits is =
+  let p = known.args.p in
+  let a = known.requires.0 in
+  let b = known.requires.1 in
+  let key = h / 2 ^ 39 % 2 ^ (25 - p) in
+  let idx : h / 2 ^ 39 < 2 ^ 25 = omega only (fits) in
+  let cases : (key ≡ 0) ⊎ (0 < key) = omega in
+  elim cases [
+    | inl z ↦
+        let code : known.args.code ≡ h / 2 ^ 39 * 128 + rank 25 h * 2 + 1 =
+          subst (λ k. known.args.code ≡ cond (eqb k 0) (h / 2 ^ 39 * 128 + rank 25 h * 2 + 1) (h / 2 ^ 39 * 2)) z is in
+        absurd (known.if-code-eq1.is (rw code (odd-code (h / 2 ^ 39) (rank 25 h))))
+    | inr pos ↦
+        let code : known.args.code ≡ h / 2 ^ 39 * 2 = grind (is, pos) in
+        let shifted : known.hash.result ≡ key * 2 ^ (7 + p) + 0 =
+          known.hash.is ∙ ap (λ c. c * 2 ^ (6 + p) % 2 ^ 32) code ∙ even-shift p (h / 2 ^ 39) a b idx ∙ omega in
+        let lz = subst (λ n. LeadingZeros 32 n known.leading_zeros.result) shifted known.leading_zeros.ensures.value in
+        let l = log2-shift key (7 + p) 0 pos (two-pow-pos (7 + p)) in
+        let grow : 1 * 2 ^ (7 + p) ≤ key * 2 ^ (7 + p) = mul-le-mul_right (2 ^ (7 + p)) (omega only (pos)) in
+        let width = lz.above_one (omega only (grow, two-pow-pos (7 + p))) in
+        let kl : log2 key < 25 - p = log2-lt key (25 - p) pos (omega) in
+        let zs : known.leading_zeros.result + 1 ≡ rank p h =
+          omega only (width, l, kl) ∙ sym (rank-from-key p h a b pos) in
+        let ix : known.index.result ≡ index p h =
+          known.index.is ∙ ap (λ c. c * 2 ^ 6 % 2 ^ 32 / 2 ^ (32 - p)) code ∙ idx-even p (h / 2 ^ 39) a b idx
+            ∙ sym (top-is p h a b) in
+        (zs, ix)
+  ]
+
+-- Codes fit in 32 bits, and their parts in the registers.
+pub code-fits : (p c : ℕ) → IsCode p c → c < 2 ^ 32
+code-fits p c ic =
+  let r = rank25-le ic.0 in
+  let a : ic.0 / 2 ^ 39 < 2 ^ 25 = omega only (ic.1) in
+  grind (ic.2, r, a)
+
+pub rank-small : (p h : ℕ) → 4 ≤ p → rank p h < 64
+rank-small p h a = grind
+
+pub index-fits : (p h : ℕ) → 4 ≤ p → p ≤ 18 → h < 2 ^ 64 → index p h < 2 ^ p
+index-fits (suc (suc (suc (suc zero)))) h a b c = omega
+index-fits (suc (suc (suc (suc (suc zero))))) h a b c = omega
+index-fits (suc (suc (suc (suc (suc (suc zero)))))) h a b c = omega
+index-fits (suc (suc (suc (suc (suc (suc (suc zero))))))) h a b c = omega
+index-fits (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))) h a b c = omega
+index-fits (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))) h a b c = omega
+index-fits (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))) h a b c = omega
+index-fits (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))) h a b c = omega
+index-fits (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))) h a b c = omega
+index-fits (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))))) h a b c = omega
+index-fits (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))))) h a b c = omega
+index-fits (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))))))) h a b c = omega
+index-fits (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))))))) h a b c = omega
+index-fits (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))))))))) h a b c = omega
+index-fits (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))))))))) h a b c = omega
+index-fits p h a b c = absurd (omega only (a, b))
+
+pub drop-step : (buf l r : List ℕ) (k : ℕ) → drop k buf ≡ l ++ r → drop (k + length l) buf ≡ r
+drop-step buf l r k e = sym (drop-drop (length l) k buf) ∙ ap (drop (length l)) e ∙ drop_left l r
+

@@ -1,0 +1,127 @@
+-- Copyright 2026 The hyperloglogplus-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use List, ℕ, ◌++◌, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌, ◌^◌, length
+from Rattle.hyperloglogplus.crate.given use sketch-impl-HyperLogLogPlus-B-merge-given, sketch-merge_codes-given, sketch-to_registers-given, estimate-estimate_bias-given, estimate-estimate_raw_plus-given, encoding-impl-DifIntVec-next-given, encoding-impl-DifIntVec-push-given
+from Rattle.hyperloglogplus.specs use Fits, At, coded, codes_of, decoded, dense_rank, dif, gives, last_of, rank_in, varint
+from RattleGenerated.Prelude use max
+from native.List use get_or
+from Rattle.hyperloglogplus.specs use sparse_rank
+from RattleGenerated.Prelude use None, Some, ltb
+from RattleGenerated.Prelude use Bool, false, true, cond
+from RattleGenerated.Prelude use drop, ◌%◌, ◌*◌, ◌∷◌, ◌⊎◌
+
+abbrev pub encoding-impl-DifIntVec-push {𝓁} : encoding-impl-DifIntVec-push-given {𝓁, _}
+encoding-impl-DifIntVec-push = record {
+  loop-dif = λ now.
+    (now.self.old.buf ++ varint now.dif ≡ now.args.self.old.buf ++ varint (dif now.args.self.old.last now.args.val))
+      × (now.self.old.count ≡ now.args.self.old.count) × (now.self.old.last ≡ now.args.self.old.last)
+      × (length now.args.self.old.buf ≤ length now.self.old.buf);
+  loop-dif-measure = λ now. now.dif;
+}
+
+abbrev pub encoding-impl-DifIntVec-next {𝓁} : encoding-impl-DifIntVec-next-given {𝓁, _}
+encoding-impl-DifIntVec-next = record {
+  loop-self = λ now.
+    At now.self.now.buf now.index now.last
+      × ((x : ℕ) (xs : List ℕ) → x < 2 ^ 32 → drop now.index now.self.now.buf ≡ coded now.last (x ∷ xs) →
+          (now.val ≡ dif now.last x % 2 ^ (7 * now.i)) × (now.i ≤ 4) × ((now.i ≡ 0) ⊎ (2 ^ (7 * now.i) ≤ dif now.last x)));
+  loop-self-measure = λ now. 5 - now.i;
+}
+
+abbrev pub estimate-estimate_raw_plus {𝓁} : estimate-estimate_raw_plus-given {𝓁, _}
+estimate-estimate_raw_plus = record {
+  loop-i = λ now. now.i ≤ now.count;
+  loop-i-measure = λ now. now.count - now.i;
+}
+
+abbrev pub estimate-estimate_bias {𝓁} : estimate-estimate_bias-given {𝓁, _}
+estimate-estimate_bias = record {
+  loop-size = λ now. (now.lo ≤ now.base) × (1 ≤ now.size) × (now.base + now.size ≤ now.hi) × (now.hi ≤ 2844);
+  loop-size-measure = λ now. now.size;
+}
+
+abbrev pub sketch-to_registers {𝓁} : sketch-to_registers-given {𝓁, _}
+sketch-to_registers = record {
+  loop-at = λ now.
+    (now.registers.count ≡ now.count) × (now.at ≤ length now.sparse.now.buf)
+      × ((cs : List ℕ) × (drop now.at now.sparse.now.buf ≡ coded now.last cs) × Fits cs)
+      × ((j : ℕ) →
+          max (dense_rank now.precision now.registers.buf j)
+              (rank_in now.precision j (decoded now.last 0 0 (drop now.at now.sparse.now.buf)))
+            ≡ rank_in now.precision j (codes_of now.sparse.now.buf));
+  loop-at-measure = λ now. length now.sparse.buf - now.at;
+}
+
+abbrev pub sketch-merge_codes {𝓁} : sketch-merge_codes-given {𝓁, _}
+sketch-merge_codes = record {
+  loop-i = λ now.
+    (now.i ≤ length now.tmpset.old) × (now.at ≤ length now.sparse.old.buf)
+      × ((rest : List ℕ) × (drop now.at now.sparse.old.buf ≡ coded now.last rest) × Fits rest)
+      × ((outs : List ℕ) × (now.buf.buf ≡ coded 0 outs) × (now.buf.last ≡ last_of 0 outs) × Fits outs)
+      × (length now.buf.buf ≤ 5 * (now.i + now.at)) × (now.have ≡ true → length now.buf.buf + 5 ≤ 5 * (now.i + now.at))
+      × ((j : ℕ) →
+          max (rank_in now.precision j (codes_of now.buf.buf))
+              (max (cond now.have (gives now.precision j now.code) 0)
+                (max (rank_in now.precision j (decoded now.last 0 0 (drop now.at now.sparse.old.buf)))
+                  (rank_in now.precision j (drop now.i now.tmpset.old))))
+            ≡ max (rank_in now.precision j (codes_of now.args.sparse.old.buf)) (rank_in now.precision j now.args.tmpset.old))
+      × (0 < now.i → (j : ℕ) →
+          gives now.precision j (get_or now.tmpset.old (now.i - 1) 0) ≤ rank_in now.precision j (codes_of now.buf.buf))
+      × (now.have ≡ false → length now.sparse.old.buf ≤ now.at);
+  loop-i-measure = λ now.
+    2 * (length now.tmpset - now.i) + 2 * (length now.sparse.buf - now.at) + cond now.have 1 0;
+}
+
+abbrev pub sketch-impl-HyperLogLogPlus-B-merge {𝓁} : (g : _) → sketch-impl-HyperLogLogPlus-B-merge-given {𝓁, _} g
+sketch-impl-HyperLogLogPlus-B-merge g = record {
+  loop-j = λ now.
+    (now.j ≤ length now.other.now.tmpset)
+      × (now.self.old.builder ≡ now.args.self.old.builder) × (now.self.old.precision ≡ now.args.self.old.precision)
+      × (now.self.old.counts ≡ now.args.self.old.counts) × (now.self.old.sparse ≡ now.args.self.old.sparse)
+      × (now.self.old.registers ≡ now.args.self.old.registers)
+      × (length now.self.old.tmpset ≡ length now.args.self.old.tmpset + now.j)
+      × ((k : ℕ) →
+          max (rank_in now.args.self.old.precision k now.self.old.tmpset) (rank_in now.args.self.old.precision k (drop now.j now.other.now.tmpset))
+            ≡ max (rank_in now.args.self.old.precision k now.args.self.old.tmpset) (rank_in now.args.self.old.precision k now.other.now.tmpset));
+  loop-j-measure = λ now. length now.other.tmpset - now.j;
+  loop-at = λ now.
+    (now.at ≤ length now.other.now.sparse.buf)
+      × ((rest : List ℕ) × (drop now.at now.other.now.sparse.buf ≡ coded now.last rest) × Fits rest)
+      × (now.self.old.builder ≡ now.args.self.old.builder) × (now.self.old.precision ≡ now.args.self.old.precision)
+      × (now.self.old.counts ≡ now.args.self.old.counts) × (now.self.old.sparse ≡ now.args.self.old.sparse)
+      × (now.self.old.registers ≡ now.args.self.old.registers)
+      × (length now.self.old.tmpset ≤ length now.args.self.old.tmpset + length now.other.now.tmpset + now.at)
+      × ((k : ℕ) →
+          max (rank_in now.args.self.old.precision k now.self.old.tmpset)
+              (rank_in now.args.self.old.precision k (decoded now.last 0 0 (drop now.at now.other.now.sparse.buf)))
+            ≡ max (rank_in now.args.self.old.precision k now.args.self.old.tmpset)
+                (max (rank_in now.args.self.old.precision k now.other.now.tmpset) (rank_in now.args.self.old.precision k (codes_of now.other.now.sparse.buf))));
+  loop-at-measure = λ now. length now.other.sparse.buf - now.at;
+  loop-j-in-Some = λ now.
+    (now.j ≤ length now.other.now.tmpset) × (now.registers.old.count ≡ now.registers-initial.old.count)
+      × ((k : ℕ) →
+          max (dense_rank now.args.self.old.precision now.registers.old.buf k)
+              (max (rank_in now.args.self.old.precision k (drop now.j now.other.now.tmpset)) (rank_in now.args.self.old.precision k (codes_of now.other.now.sparse.buf)))
+            ≡ max (elim now.args.self.old.registers [ None ↦ sparse_rank now.args.self.old.precision now.args.self.old.sparse.buf now.args.self.old.tmpset k | Some r ↦ dense_rank now.args.self.old.precision r.buf k ]) (sparse_rank now.args.self.old.precision now.other.now.sparse.buf now.other.now.tmpset k));
+  loop-j-in-Some-measure = λ now. length now.other.tmpset - now.j;
+  loop-at-in-Some = λ now.
+    (now.at ≤ length now.other.now.sparse.buf)
+      × ((rest : List ℕ) × (drop now.at now.other.now.sparse.buf ≡ coded now.last rest) × Fits rest)
+      × (now.registers.old.count ≡ now.registers-initial.old.count)
+      × ((k : ℕ) →
+          max (dense_rank now.args.self.old.precision now.registers.old.buf k)
+              (rank_in now.args.self.old.precision k (decoded now.last 0 0 (drop now.at now.other.now.sparse.buf)))
+            ≡ max (elim now.args.self.old.registers [ None ↦ sparse_rank now.args.self.old.precision now.args.self.old.sparse.buf now.args.self.old.tmpset k | Some r ↦ dense_rank now.args.self.old.precision r.buf k ]) (sparse_rank now.args.self.old.precision now.other.now.sparse.buf now.other.now.tmpset k));
+  loop-at-in-Some-measure = λ now. length now.other.sparse.buf - now.at;
+  loop-i = λ now.
+    (now.i ≤ now.others.now.count) × (now.registers.old.count ≡ now.others.now.count)
+      × ((k : ℕ) →
+          dense_rank now.args.self.old.precision now.registers.old.buf k
+            ≡ cond (ltb k now.i) (max (dense_rank now.args.self.old.precision now.registers-initial.old.buf k) (dense_rank now.args.self.old.precision now.others.now.buf k))
+                (dense_rank now.args.self.old.precision now.registers-initial.old.buf k));
+  loop-i-measure = λ now. now.others.count - now.i;
+}

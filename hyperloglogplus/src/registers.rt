@@ -1,0 +1,73 @@
+// Copyright 2026 The hyperloglogplus-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! The registers of the dense sketch: six bits each, five to a word of 32 bits, as the crate keeps them.
+
+/// `count` registers, each from 0 to 63. `zeros` is the number of them that are 0.
+pub struct RegistersPlus {
+    buf: Vec<u32>,
+    count: usize,
+    zeros: usize,
+
+    ghost shape: { length buf ≡ specs.words_for count },
+    ghost tally: { zeros ≡ specs.zeros_in buf 0 count },
+}
+
+impl Drop for RegistersPlus {
+    fn drop(&mut self);
+}
+
+impl RegistersPlus {
+    /// All registers are 0.
+    pub fn with_count(count: usize) -> RegistersPlus
+        requires { count ≤ 2 ^ 26 }
+        ensures values { (j : ℕ) → specs.field result.buf j ≡ 0 }
+        ensures count { result.count ≡ count }
+    {
+        RegistersPlus { buf: vec![0; (count + 4) / 5], count: count, zeros: count }
+    }
+
+    pub fn count(&self) -> usize
+        ensures { result ≡ self.now.count }
+    {
+        self.count
+    }
+
+    /// The register at `index`.
+    pub fn get(&self, index: usize) -> u32
+        requires { index < self.now.count }
+        ensures { result ≡ specs.field self.now.buf index }
+    {
+        let (qu, rm) = (index / 5, index % 5);
+        (self.buf[qu] >> (rm * 6)) & 0x3f
+    }
+
+    /// The register at `index` becomes `value` if that is greater. The others stay as they are.
+    pub fn set_greater(&mut self, index: usize, value: u32)
+        requires { (index < self.old.count) × (value < 64) }
+        ensures values {
+            (j : ℕ) → specs.field self.new.buf j
+                ≡ cond (eqb j index) (max (specs.field self.old.buf j) value) (specs.field self.old.buf j)
+        }
+        ensures count { self.new.count ≡ self.old.count }
+    {
+        let (qu, rm) = (index / 5, index % 5);
+        let cur = (self.buf[qu] >> (rm * 6)) & 0x3f;
+        if value > cur {
+            if cur == 0 {
+                self.zeros -= 1;
+                self.buf[qu] |= value << (rm * 6);
+            } else {
+                let mask = 0x3f << (rm * 6);
+                self.buf[qu] = (self.buf[qu] & !mask) | (value << (rm * 6));
+            }
+        }
+    }
+
+    /// The number of registers that are 0.
+    pub fn zeros(&self) -> usize
+        ensures { result ≡ specs.zeros_in self.now.buf 0 self.now.count }
+    {
+        self.zeros
+    }
+}

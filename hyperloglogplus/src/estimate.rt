@@ -1,0 +1,145 @@
+// Copyright 2026 The hyperloglogplus-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! The estimates: linear counting, the harmonic mean of the registers, and the correction of its bias. The arithmetic
+//! rounds as the crate's does, step by step, so the estimates are tested to be the same bits; how good they are is not
+//! proved.
+
+use core::num::MaybeNan;
+
+use crate::constants::{BIASES, RAW_ESTIMATES, STARTS};
+use crate::registers::RegistersPlus;
+
+fn add(a: f64, b: f64) -> f64 {
+    f64::from_bits((MaybeNan::new(a) + MaybeNan::new(b)).to_bits())
+}
+
+fn sub(a: f64, b: f64) -> f64 {
+    f64::from_bits((MaybeNan::new(a) - MaybeNan::new(b)).to_bits())
+}
+
+fn mul(a: f64, b: f64) -> f64 {
+    f64::from_bits((MaybeNan::new(a) * MaybeNan::new(b)).to_bits())
+}
+
+fn div(a: f64, b: f64) -> f64 {
+    f64::from_bits((MaybeNan::new(a) / MaybeNan::new(b)).to_bits())
+}
+
+/// The constant of the harmonic mean, for `count` registers.
+pub fn alpha(count: usize) -> f64
+    requires { count < 2 ^ 32 }
+{
+    if count == 16 {
+        0.673
+    } else if count == 32 {
+        0.697
+    } else if count == 64 {
+        0.709
+    } else {
+        div(0.7213, add(1.0, div(1.079, (count as u32) as f64)))
+    }
+}
+
+/// Linear counting: `count` registers, of which `zeros` are 0.
+pub fn linear_count(count: usize, zeros: usize) -> f64
+    requires { (count < 2 ^ 32) × (zeros ≤ count) }
+{
+    // Through `u32`, which every `f64` holds exactly, as the crate's `as f64` of these small counts.
+    let c = (count as u32) as f64;
+    mul(c, div(c, (zeros as u32) as f64).ln_nearest())
+}
+
+/// Below this estimate, linear counting is used.
+pub fn threshold(precision: u8) -> f64 {
+    if precision <= 5 {
+        10.0
+    } else if precision == 6 {
+        40.0
+    } else if precision == 7 {
+        80.0
+    } else if precision == 8 {
+        220.0
+    } else if precision == 9 {
+        400.0
+    } else if precision == 10 {
+        900.0
+    } else if precision == 11 {
+        1800.0
+    } else if precision == 12 {
+        3100.0
+    } else if precision == 13 {
+        6500.0
+    } else if precision == 14 {
+        11500.0
+    } else if precision == 15 {
+        20000.0
+    } else if precision == 16 {
+        50000.0
+    } else if precision == 17 {
+        120000.0
+    } else {
+        350000.0
+    }
+}
+
+/// The raw estimate of HyperLogLog: alpha m² over the sum of 2^-register.
+pub fn estimate_raw_plus(registers: &RegistersPlus, count: usize) -> f64
+    requires { (count ≡ registers.now.count) × (count < 2 ^ 32) }
+{
+    let mut raw = -0.0;
+    let mut i = 0;
+    while i < count {
+        // `2^r`, built from its bits: the same `f64` as the crate's `(1u64 << r) as f64`.
+        raw = add(raw, div(1.0, f64::from_bits((1023 + registers.get(i) as u64) << 52)));
+        i += 1;
+    }
+    // The crate's `(count * count) as f64`: both are below 2^53, so the product of floats is exact.
+    let c = (count as u32) as f64;
+    div(mul(alpha(count), mul(c, c)), raw)
+}
+
+/// The bias of a raw estimate at a precision, from the tables, between their two points that the search finds.
+pub fn estimate_bias(raw: f64, precision: u8) -> f64
+    requires { (4 ≤ precision) × (precision ≤ 18) }
+{
+    let lo = STARTS[(precision - 4) as usize];
+    let hi = STARTS[(precision - 4) as usize + 1];
+    if raw <= RAW_ESTIMATES[lo] {
+        return BIASES[lo];
+    } else if RAW_ESTIMATES[hi - 1] <= raw {
+        return BIASES[hi - 1];
+    }
+    // The probes of `binary_search_by` of the standard library, which the crate calls.
+    let mut size = hi - lo;
+    let mut base = lo;
+    while size > 1 {
+        let half = size / 2;
+        let mid = base + half;
+        if !(RAW_ESTIMATES[mid] > raw) {
+            base = mid;
+        }
+        size -= half;
+    }
+    let mut idx = if RAW_ESTIMATES[base] < raw { base + 1 } else { base };
+    // Only a NaN could leave the run: the crate would panic there.
+    if idx <= lo {
+        idx = lo + 1;
+    } else if idx >= hi {
+        idx = hi - 1;
+    }
+    let prv = idx - 1;
+    let ratio = div(sub(raw, RAW_ESTIMATES[prv]), sub(RAW_ESTIMATES[idx], RAW_ESTIMATES[prv]));
+    add(BIASES[prv], mul(ratio, sub(BIASES[idx], BIASES[prv])))
+}
+
+/// The raw estimate, less its bias where that is known.
+pub fn corrected(registers: &RegistersPlus, count: usize, precision: u8) -> f64
+    requires { (count ≡ registers.now.count) × (count < 2 ^ 32) × (4 ≤ precision) × (precision ≤ 18) }
+{
+    let mut raw = estimate_raw_plus(registers, count);
+    if raw <= mul(5.0, (count as u32) as f64) {
+        raw = sub(raw, estimate_bias(raw, precision));
+    }
+    raw
+}

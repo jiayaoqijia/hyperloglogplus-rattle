@@ -1,0 +1,87 @@
+// Copyright 2026 The hyperloglogplus-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! The sparse list: sorted numbers, each kept as its difference from the one before, in seven bits a byte.
+
+/// The numbers pushed so far, as differences in the varint encoding. `count` numbers, the last one `last`.
+pub struct DifIntVec {
+    count: usize,
+    last: u32,
+    buf: Vec<u8>,
+
+    ghost size: { count ≤ length buf },
+}
+
+impl Drop for DifIntVec {
+    fn drop(&mut self);
+}
+
+impl DifIntVec {
+    pub fn new() -> DifIntVec
+        ensures { (result.buf ≡ []) × (result.last ≡ 0) × (result.count ≡ 0) }
+    {
+        DifIntVec { count: 0, last: 0, buf: Vec::new() }
+    }
+
+    pub fn with_capacity(cap: usize) -> DifIntVec
+        ensures { (result.buf ≡ []) × (result.last ≡ 0) × (result.count ≡ 0) }
+    {
+        DifIntVec { count: 0, last: 0, buf: Vec::with_capacity(cap) }
+    }
+
+    /// Adds `val` at the end, as its difference from the last number.
+    pub fn push(&mut self, val: u32)
+        requires { length self.old.buf + 5 < 2 ^ 62 }
+        ensures bytes { self.new.buf ≡ self.old.buf ++ specs.varint (specs.dif self.old.last val) }
+        ensures last { self.new.last ≡ val }
+        ensures count { self.new.count ≡ self.old.count + 1 }
+    {
+        let mut dif = val.wrapping_sub(self.last);
+        while dif & !0x7f != 0 {
+            self.buf.push((dif & 0x7f) as u8 | 0x80);
+            dif >>= 7;
+        }
+        self.buf.push((dif & 0x7f) as u8);
+        self.last = val;
+        self.count += 1;
+    }
+
+    /// How many numbers it holds.
+    pub fn count(&self) -> usize
+        ensures { result ≡ self.now.count }
+    {
+        self.count
+    }
+
+    /// How many bytes it takes.
+    pub fn len(&self) -> usize
+        ensures { result ≡ length self.now.buf }
+    {
+        self.buf.len()
+    }
+
+    pub fn clear(&mut self)
+        ensures { (self.new.buf ≡ []) × (self.new.last ≡ 0) × (self.new.count ≡ 0) }
+    {
+        self.count = 0;
+        self.last = 0;
+        self.buf.clear();
+    }
+
+    /// The number after `last`, read at byte `index`, and the index of the next one.
+    pub fn next(&self, index: usize, last: u32) -> (u32, usize)
+        requires { specs.At self.now.buf index last }
+        ensures {
+            (x : ℕ) (xs : List ℕ) → x < 2 ^ 32 → drop index self.now.buf ≡ specs.coded last (x ∷ xs) →
+                (result.0 ≡ x) × (result.1 ≡ index + length (specs.varint (specs.dif last x)))
+        }
+    {
+        let (mut i, mut val) = (0, 0u32);
+        while self.buf[index + i] & 0x80 != 0 {
+            val |= ((self.buf[index + i] as u32) & 0x7f) << (i * 7);
+            i += 1;
+        }
+        val |= (self.buf[index + i] as u32) << (i * 7);
+        (last.wrapping_add(val), index + i + 1)
+    }
+}

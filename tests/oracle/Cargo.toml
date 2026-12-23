@@ -1,0 +1,14 @@
+# Writes the answers that the Rust crate gives, for the vector test.
+[package]
+name = "oracle"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-only"
+publish = false
+
+[dependencies]
+hyperloglogplus = "=0.4.1"
+
+[profile.release]
+lto = true
+codegen-units = 1

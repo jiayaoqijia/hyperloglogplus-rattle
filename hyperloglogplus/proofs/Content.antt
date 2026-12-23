@@ -1,0 +1,165 @@
+-- Copyright 2026 The hyperloglogplus-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- What a sketch holds: the codes that its bytes decode to, the rank that each code gives a register, and the
+-- greatest of those over a list.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Content ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use log2, suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Some, [], bit_and, cond, eqb, false, inl, inr, length, ltb, max, refl, true, ℕ, ⊤, ◌%◌,
+    ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌++◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from Rattle.hyperloglogplus.specs use
+    Fits, code_index, code_rank, code_zeros, coded, codes_of, decoded, dense_rank, dif, encoded, field, gives, index,
+    lz, rank, rank_in, sparse_rank,
+    varint, varint_in
+from Rattle.hyperloglogplus.crate.proofs.Codes use
+    even-code, even-shift, idx-even, idx-odd, index-fits, odd-code, rank-from-25, rank-from-key, rank-small,
+    rank25-le, top-is, log2-lt
+from Rattle.hyperloglogplus.crate.proofs.Ranks use log2-shift
+from Rattle.core.specs.Numbers.Bits use LeadingZeros
+from native.Bits use two-pow-pos
+from native.Nat use add-mul, pow-add
+from std.List use Permᴰ
+use std.List.Permᴰ
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- `leading_zeros`, as a function.
+pub lz-is : (w n r : ℕ) → LeadingZeros w n r → r ≡ lz w n
+lz-is w n r l =
+  let cases : (n ≡ 0) ⊎ (0 < n) = omega in
+  elim cases [
+    | inl z ↦ grind (l.of_zero z, z)
+    | inr pos ↦ grind (l.above_one pos, pos)
+  ]
+
+-- Decoding the bytes of one number.
+pub decoded-varint :
+    (f v last acc k : ℕ) (rest : List ℕ) → v < 128 ^ suc f →
+    decoded last acc k (varint_in f v ++ rest)
+      ≡ (last + acc + v * 2 ^ k) % 2 ^ 32 ∷ decoded ((last + acc + v * 2 ^ k) % 2 ^ 32) 0 0 rest
+decoded-varint zero v last acc k rest lt = grind
+decoded-varint (suc f) v last acc k rest lt =
+  let cases : (v < 128) ⊎ (128 ≤ v) = omega in
+  elim cases [
+    | inl small ↦ grind (small)
+    | inr big ↦
+        let q = v / 128 in
+        let r = v % 128 in
+        let qf : q < 128 ^ suc f = grind (lt) in
+        let ih = decoded-varint f q last (acc + r * 2 ^ k) (k + 7) rest qf in
+        let p7 : 2 ^ (k + 7) ≡ 2 ^ k * 128 = pow-add 2 k 7 in
+        let vq : v ≡ r + q * 128 = omega in
+        let split : v * 2 ^ k ≡ r * 2 ^ k + q * 128 * 2 ^ k = ap (λ x. x * 2 ^ k) vq ∙ add-mul r (q * 128) (2 ^ k) in
+        let same : acc + r * 2 ^ k + q * 2 ^ (k + 7) ≡ acc + v * 2 ^ k =
+          rw (p7, split) (grind) in
+        let step : varint_in (suc f) v ++ rest ≡ (r + 128) ∷ (varint_in f q ++ rest) = grind (big) in
+        let first : decoded last acc k ((r + 128) ∷ (varint_in f q ++ rest))
+            ≡ decoded last (acc + r * 2 ^ k) (k + 7) (varint_in f q ++ rest) = grind in
+        let total : last + (acc + r * 2 ^ k) + q * 2 ^ (k + 7) ≡ last + acc + v * 2 ^ k = omega only (same) in
+        ap (decoded last acc k) step ∙ first ∙ ih
+          ∙ ap (λ s. s % 2 ^ 32 ∷ decoded (s % 2 ^ 32) 0 0 rest) total
+  ]
+
+-- The codes come back from their bytes.
+pub decoded-coded : (last : ℕ) (cs : List ℕ) → last < 2 ^ 32 → Fits cs → decoded last 0 0 (coded last cs) ≡ cs
+decoded-coded last [] lt f = refl
+decoded-coded last (x ∷ xs) lt f =
+  let d = dif last x in
+  let dl : d < 128 ^ suc 4 = omega only (f.0) in
+  let one = decoded-varint 4 d last 0 0 (coded x xs) dl in
+  let back : (last + 0 + d * 2 ^ 0) % 2 ^ 32 ≡ x = omega only (f.0, lt) in
+  one ∙ rw back (ap (λ t. x ∷ t) (decoded-coded x xs f.0 f.1))
+
+pub codes-of : (buf cs : List ℕ) → buf ≡ coded 0 cs → Fits cs → codes_of buf ≡ cs
+codes-of buf cs e f = ap (decoded 0 0 0) e ∙ decoded-coded 0 cs (omega) f
+
+-- What a code from `encode_hash` gives: the register and the rank of its hash.
+pub encoded-parts :
+    (p h : ℕ) → 4 ≤ p → p ≤ 18 → h < 2 ^ 64 →
+    (code_zeros p (encoded p h) ≡ rank p h) × (code_index p (encoded p h) ≡ index p h)
+encoded-parts p h a b fits =
+  let key = h / 2 ^ 39 % 2 ^ (25 - p) in
+  let idx : h / 2 ^ 39 < 2 ^ 25 = omega only (fits) in
+  let cases : (key ≡ 0) ⊎ (0 < key) = omega in
+  elim cases [
+    | inl z ↦
+        let c = h / 2 ^ 39 * 128 + rank 25 h * 2 + 1 in
+        let code : encoded p h ≡ c = grind (z) in
+        let r = rank25-le h in
+        let odd : bit_and c 1 ≡ 1 = odd-code (h / 2 ^ 39) (rank 25 h) in
+        let zs : c * 2 ^ 25 % 2 ^ 32 / 2 ^ 26 ≡ rank 25 h = omega only (r, idx) in
+        let ix : c / 2 ^ (32 - p) ≡ index p h =
+          idx-odd p (h / 2 ^ 39) (rank 25 h) a b idx (omega only (r)) ∙ sym (top-is p h a b) in
+        rw code (grind (odd, zs, ix, rank-from-25 p h a b z))
+    | inr pos ↦
+        let c = h / 2 ^ 39 * 2 in
+        let code : encoded p h ≡ c = grind (pos) in
+        let ev : bit_and c 1 ≡ 0 = even-code (h / 2 ^ 39) in
+        let shifted : c * 2 ^ (6 + p) % 2 ^ 32 ≡ key * 2 ^ (7 + p) = even-shift p (h / 2 ^ 39) a b idx in
+        let l : log2 (key * 2 ^ (7 + p) + 0) ≡ log2 key + (7 + p) = log2-shift key (7 + p) 0 pos (two-pow-pos (7 + p)) in
+        let z0 : key * 2 ^ (7 + p) + 0 ≡ key * 2 ^ (7 + p) = omega in
+        let l0 : log2 (key * 2 ^ (7 + p)) ≡ log2 key + (7 + p) = sym (ap log2 z0) ∙ l in
+        let kl : log2 key < 25 - p = log2-lt key (25 - p) pos (omega) in
+        let nz : 0 < key * 2 ^ (7 + p) = grind (pos, two-pow-pos (7 + p)) in
+        let zs : lz 32 (c * 2 ^ (6 + p) % 2 ^ 32) + 1 ≡ rank p h =
+          rw shifted (grind (l0, kl, nz, rank-from-key p h a b pos)) in
+        let ix : c * 2 ^ 6 % 2 ^ 32 / 2 ^ (32 - p) ≡ index p h = idx-even p (h / 2 ^ 39) a b idx ∙ sym (top-is p h a b) in
+        rw code (grind (ev, zs, ix))
+  ]
+
+pub encoded-gives :
+    (p h i : ℕ) → 4 ≤ p → p ≤ 18 → h < 2 ^ 64 →
+    gives p i (encoded p h) ≡ cond (eqb i (index p h)) (rank p h) 0
+encoded-gives p h i a b fits =
+  let e = encoded-parts p h a b fits in
+  let f = index-fits p h a b fits in
+  let s = rank-small p h a in
+  grind (e.0, e.1, f, s)
+
+-- The greatest rank over lists.
+pub rank_in-append : (p i : ℕ) (xs ys : List ℕ) → rank_in p i (xs ++ ys) ≡ max (rank_in p i xs) (rank_in p i ys)
+rank_in-append p i [] ys = omega
+rank_in-append p i (x ∷ xs) ys = grind (rank_in-append p i xs ys)
+
+pub rank_in-moves : (p i : ℕ) {xs ys : List ℕ} → Permᴰ xs ys → rank_in p i xs ≡ rank_in p i ys
+rank_in-moves p i Permᴰ.nil = refl
+rank_in-moves p i (Permᴰ.cons e q) = rw e (grind (rank_in-moves p i q))
+rank_in-moves p i (Permᴰ.swap e1 e2) = rw (e1, e2) (omega)
+rank_in-moves p i (Permᴰ.trans q r) = rank_in-moves p i q ∙ rank_in-moves p i r
+
+-- One code read into the registers, as `to_registers` and `merge` do it: what the guard lets in is what the code
+-- gives, and what it passes over gives nothing.
+pub read-in :
+    (p c j z x : ℕ) (old new : List ℕ) → z ≡ code_zeros p c → x ≡ code_index p c → x < 2 ^ p → z < 64 →
+    ((k : ℕ) → field new k ≡ cond (eqb k x) (max (field old k) z) (field old k)) →
+    dense_rank p new j ≡ max (dense_rank p old j) (gives p j c)
+read-in p c j z x old new ez ex a b f = rw (sym ez, sym ex) (grind (f j, a, b))
+
+pub pass-over :
+    (p c j : ℕ) (words : List ℕ) → ((code_index p c < 2 ^ p) × (code_zeros p c < 64) → ⊥) →
+    dense_rank p words j ≡ max (dense_rank p words j) (gives p j c)
+pass-over p c j words miss =
+  let cases : (code_index p c < 2 ^ p) × (code_zeros p c < 64) ⊎ ((2 ^ p ≤ code_index p c) ⊎ (64 ≤ code_zeros p c)) =
+    omega in
+  elim cases [
+    | inl both ↦ absurd (miss both)
+    | inr far ↦ grind (far)
+  ]
+
+-- Adding a hash to either form.
+pub dense-insert :
+    (p idx rk i : ℕ) (old new : List ℕ) → idx < 2 ^ p →
+    ((k : ℕ) → field new k ≡ cond (eqb k idx) (max (field old k) rk) (field old k)) →
+    dense_rank p new i ≡ cond (eqb i idx) (max (dense_rank p old i) rk) (dense_rank p old i)
+dense-insert p idx rk i old new a f = grind (f i, a)
+
+pub sparse-insert :
+    (p i idx rk c : ℕ) (buf tmp : List ℕ) → gives p i c ≡ cond (eqb i idx) rk 0 →
+    sparse_rank p buf (tmp ++ [ c ]) i ≡ cond (eqb i idx) (max (sparse_rank p buf tmp i) rk) (sparse_rank p buf tmp i)
+sparse-insert p i idx rk c buf tmp g =
+  let a = rank_in-append p i tmp [ c ] in
+  let one : rank_in p i [ c ] ≡ max (gives p i c) 0 = refl in
+  grind (a, one, g)

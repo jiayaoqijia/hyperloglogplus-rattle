@@ -1,0 +1,169 @@
+-- Copyright 2026 The hyperloglogplus-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- The answers for the registers.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Registers ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Some, [], bit_and, bit_or, cond, eqb, false, inl, inr, length, max, refl, true, ℕ, ◌%◌, ◌*◌,
+    ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from Rattle.hyperloglogplus.crate.needs use
+    registers-impl-RegistersPlus-get-returns-goal, registers-impl-RegistersPlus-set_greater-invariant_of-self-goal,
+    registers-impl-RegistersPlus-set_greater-overflow_sub-zeros-goal,
+    registers-impl-RegistersPlus-set_greater-returns-clause-values-goal,
+    registers-impl-RegistersPlus-with_count-invariant_of-result-goal,
+    registers-impl-RegistersPlus-with_count-returns-clause-values-goal
+from Rattle.hyperloglogplus.crate.proofs.Words use
+    and-clear, cur-is, elem-is, fields-after, get_or-zeros, or-into-zero, put, put-clear, put-field, put-or, zeros-all,
+    zeros-apart, zeros-moved,
+    zeros-pos
+from Rattle.hyperloglogplus.specs use field, words_for, zeros_in
+from native.Bits use bit_and-two-pow-sub-one, two-pow-le-two-pow
+from native.List use elements, get_elem?, get_or, get_or-eq_default, get_or-replicate, length-set, lengths, replicate, set
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- The word that `get` and `set_greater` read is item i / 5 of the list.
+word-is :
+    (buf s : List ℕ) (q v : ℕ) → s ≡ buf → get_elem? s q ≡ Some v → v ≡ get_or buf q 0
+word-is buf s q v same h = elem-is buf q v (subst (λ l. get_elem? l q ≡ Some v) same h)
+
+pub registers-impl-RegistersPlus-get-returns {𝓁} : registers-impl-RegistersPlus-get-returns-goal {𝓁}
+registers-impl-RegistersPlus-get-returns known =
+  let v = word-is known.args.self.now.buf known.deref.result.now (known.args.index / 5) known.element-value.value
+    known.deref.ensures.value known.element-value.is in
+  bit_and-two-pow-sub-one 6 (known.element-value.value / 2 ^ ((known.args.index % 5) * 6))
+    ∙ ap (λ x. x / 2 ^ ((known.args.index % 5) * 6) % 64) v
+
+replicate-zero : (l : List ℕ) (n : ℕ) → l ≡ replicate n 0 → (i : ℕ) → get_or l i 0 ≡ 0
+replicate-zero l n is i = rw is (grind (elements, lengths))
+
+pub registers-impl-RegistersPlus-with_count-returns-clause-values {𝓁} : registers-impl-RegistersPlus-with_count-returns-clause-values-goal {𝓁}
+registers-impl-RegistersPlus-with_count-returns-clause-values known j =
+  get_or-zeros known.vec!from_zero.result (replicate-zero known.vec!from_zero.result _ known.vec!from_zero.ensures.elements) j
+
+pub registers-impl-RegistersPlus-with_count-invariant_of-result {𝓁} : registers-impl-RegistersPlus-with_count-invariant_of-result-goal {𝓁}
+registers-impl-RegistersPlus-with_count-invariant_of-result known = record {
+  shape = known.vec!from_zero.ensures.len;
+  tally = sym (zeros-all known.vec!from_zero.result
+    (get_or-zeros known.vec!from_zero.result (replicate-zero known.vec!from_zero.result _ known.vec!from_zero.ensures.elements))
+    0 known.args.count);
+}
+
+pub registers-impl-RegistersPlus-set_greater-overflow_sub-zeros {𝓁} : registers-impl-RegistersPlus-set_greater-overflow_sub-zeros-goal {𝓁}
+registers-impl-RegistersPlus-set_greater-overflow_sub-zeros known =
+  let old = known.args.self.old.buf in
+  let w0 = word-is old known.deref.result.now (known.args.index / 5) known.element-value.value known.deref.ensures.value
+    known.element-value.is in
+  let cur = cur-is old known.args.index known.element-value.value known.cur.result w0 known.cur.is in
+  let empty : field old known.args.index ≡ 0 = sym cur ∙ known.if-cur-eq0.is in
+  rw known.ranges.self-invariant.tally (zeros-pos old known.args.index empty 0 known.args.self.old.count (omega) (omega only (known.requires.0)))
+
+-- What `set_greater` makes of the words, in each branch.
+pub registers-impl-RegistersPlus-set_greater-returns-clause-values {𝓁} : registers-impl-RegistersPlus-set_greater-returns-clause-values-goal {𝓁}
+registers-impl-RegistersPlus-set_greater-returns-clause-values known j =
+  let old = known.args.self.old.buf in
+  let i = known.args.index in
+  let v = known.args.value in
+  let w0 = word-is old known.deref.result.now (i / 5) known.element-value.value known.deref.ensures.value
+    known.element-value.is in
+  let cur = cur-is old i known.element-value.value known.cur.result w0 known.cur.is in
+  let nb : known.args.self.new.buf ≡ known.if-value-cur.self-buf = ap (λ s. s.buf) known.end-self in
+  elim known.if-value-cur.branch [
+    | inl way ↦
+        let inside : i / 5 < length old = grind (known.ranges.self-invariant.shape, known.requires.0) in
+        let fits : get_or old (i / 5) 0 < 4294967296 = rw (← w0) (known.ranges-value.value) in
+        let after = put-field old i v inside fits known.requires.1 j in
+        let isput : way.if-cur-eq0.self-buf ≡ put old i v = elim way.if-cur-eq0.branch [
+          | inl w2 ↦
+              let w2v = word-is old w2.deref_mut.result.old (i / 5) w2.element-value-2.value w2.deref_mut.ensures.before
+                w2.element-value-2.is in
+              w2.self-buf-is ∙ sym w2.deref_mut.ensures.after ∙ w2.end-value
+                ∙ ap (λ l. set l (i / 5) (bit_or w2.element-value-2.value (v * 2 ^ ((i % 5) * 6) % 2 ^ 32)))
+                    w2.deref_mut.ensures.before
+                ∙ put-or old i v w2.element-value-2.value w2v (rw w2v fits) known.requires.1 (sym cur ∙ w2.if-cur-eq0.is)
+          | inr w2 ↦
+              let w2v = word-is old w2.deref-else-cur-eq0.result.now (i / 5) w2.element-value-2.value
+                w2.deref-else-cur-eq0.ensures.value w2.element-value-2.is in
+              w2.self-buf-is ∙ sym w2.deref_mut-else-cur-eq0.ensures.after ∙ w2.end-value
+                ∙ ap (λ l. set l (i / 5) (bit_or (bit_and w2.element-value-2.value ((2 ^ 32 - 1) - w2.mask.result))
+                    (v * 2 ^ ((i % 5) * 6) % 2 ^ 32))) w2.deref_mut-else-cur-eq0.ensures.before
+                ∙ ap (λ m. set old (i / 5) (bit_or (bit_and w2.element-value-2.value ((2 ^ 32 - 1) - m))
+                    (v * 2 ^ ((i % 5) * 6) % 2 ^ 32))) w2.mask.is
+                ∙ put-clear old i v w2.element-value-2.value w2v (rw w2v fits) known.requires.1
+        ] in
+        let less : field old i < v = rw (← cur) way.if-value-cur.is in
+        rw (nb, way.self-buf-is, isput, after) (grind (less))
+    | inr way ↦
+        let more : v ≤ field old i = rw (← cur) way.if-value-cur.is in
+        rw (nb, way.self-buf-is) (grind (more))
+  ]
+
+-- How the count of zeros moves when register `i` becomes `v`.
+moved-count :
+    (l : List ℕ) (i v n z : ℕ) → i < n → i / 5 < length l → get_or l (i / 5) 0 < 4294967296 → v < 64 →
+    z ≡ zeros_in l 0 n → zeros_in (put l i v) 0 n + cond (eqb (field l i) 0) 1 0 ≡ z + cond (eqb v 0) 1 0
+moved-count l i v n z lt inside fits small tally =
+  let after = put-field l i v inside fits small in
+  let agree : (j : ℕ) → j ≢ i → field (put l i v) j ≡ field l j = λ j ne. rw (after j) (grind (ne)) in
+  let here : field (put l i v) i ≡ v = rw (after i) (grind) in
+  let m = zeros-moved l (put l i v) i agree 0 n (omega) (omega only (lt)) in
+  let m2 = subst (λ x. zeros_in (put l i v) 0 n + cond (eqb (field l i) 0) 1 0 ≡ zeros_in l 0 n + cond (eqb x 0) 1 0) here m in
+  subst (λ y. zeros_in (put l i v) 0 n + cond (eqb (field l i) 0) 1 0 ≡ y + cond (eqb v 0) 1 0) (sym tally) m2
+
+pub registers-impl-RegistersPlus-set_greater-invariant_of-self {𝓁} : registers-impl-RegistersPlus-set_greater-invariant_of-self-goal {𝓁}
+registers-impl-RegistersPlus-set_greater-invariant_of-self known =
+  let old = known.args.self.old.buf in
+  let i = known.args.index in
+  let v = known.args.value in
+  let n = known.args.self.old.count in
+  let w0 = word-is old known.deref.result.now (i / 5) known.element-value.value known.deref.ensures.value
+    known.element-value.is in
+  let cur = cur-is old i known.element-value.value known.cur.result w0 known.cur.is in
+  let inv = known.ranges.self-invariant in
+  elim known.if-value-cur.branch [
+    | inl way ↦
+        let inside : i / 5 < length old = grind (inv.shape, known.requires.0) in
+        let fits : get_or old (i / 5) 0 < 4294967296 = rw (← w0) (known.ranges-value.value) in
+        let less : field old i < v = rw (← cur) way.if-value-cur.is in
+        let moved = moved-count old i v n known.args.self.old.zeros known.requires.0 inside fits known.requires.1 inv.tally in
+        let len : length (put old i v) ≡ words_for n = length-set old (i / 5) _ ∙ inv.shape in
+        elim way.if-cur-eq0.branch [
+          | inl w2 ↦
+              let w2v = word-is old w2.deref_mut.result.old (i / 5) w2.element-value-2.value w2.deref_mut.ensures.before
+                w2.element-value-2.is in
+              let isput : known.if-value-cur.self-buf ≡ put old i v =
+                way.self-buf-is ∙ w2.self-buf-is ∙ sym w2.deref_mut.ensures.after ∙ w2.end-value
+                  ∙ ap (λ l. set l (i / 5) (bit_or w2.element-value-2.value (v * 2 ^ ((i % 5) * 6) % 2 ^ 32)))
+                      w2.deref_mut.ensures.before
+                  ∙ put-or old i v w2.element-value-2.value w2v (rw w2v fits) known.requires.1 (sym cur ∙ w2.if-cur-eq0.is) in
+              let empty : field old i ≡ 0 = sym cur ∙ w2.if-cur-eq0.is in
+              let zs : known.if-value-cur.self-zeros ≡ known.args.self.old.zeros - 1 = way.self-zeros-is ∙ w2.self-zeros-is in
+              record {
+                shape = rw isput len;
+                tally = rw (isput, zs) (grind (moved, empty, less));
+              }
+          | inr w2 ↦
+              let w2v = word-is old w2.deref-else-cur-eq0.result.now (i / 5) w2.element-value-2.value
+                w2.deref-else-cur-eq0.ensures.value w2.element-value-2.is in
+              let isput : known.if-value-cur.self-buf ≡ put old i v =
+                way.self-buf-is ∙ w2.self-buf-is ∙ sym w2.deref_mut-else-cur-eq0.ensures.after ∙ w2.end-value
+                  ∙ ap (λ l. set l (i / 5) (bit_or (bit_and w2.element-value-2.value ((2 ^ 32 - 1) - w2.mask.result))
+                      (v * 2 ^ ((i % 5) * 6) % 2 ^ 32))) w2.deref_mut-else-cur-eq0.ensures.before
+                  ∙ ap (λ m. set old (i / 5) (bit_or (bit_and w2.element-value-2.value ((2 ^ 32 - 1) - m))
+                      (v * 2 ^ ((i % 5) * 6) % 2 ^ 32))) w2.mask.is
+                  ∙ put-clear old i v w2.element-value-2.value w2v (rw w2v fits) known.requires.1 in
+              let full : field old i ≢ 0 = λ e. w2.if-cur-eq0.is (cur ∙ e) in
+              let zs : known.if-value-cur.self-zeros ≡ known.args.self.old.zeros = way.self-zeros-is ∙ w2.self-zeros-is in
+              record {
+                shape = rw isput len;
+                tally = rw (isput, zs) (grind (moved, full, less));
+              }
+        ]
+    | inr way ↦ record {
+        shape = rw way.self-buf-is inv.shape;
+        tally = rw (way.self-buf-is, way.self-zeros-is) inv.tally;
+      }
+  ]

@@ -1,0 +1,428 @@
+// Copyright 2026 The hyperloglogplus-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! The sketch: sparse while few values came, then dense, as in the paper of Heule, Nunkesser and Hall.
+
+use std::hash::{BuildHasher, Hash, Hasher};
+
+use crate::encoding::DifIntVec;
+use crate::estimate;
+use crate::registers::RegistersPlus;
+
+/// Why a sketch can't be made or merged.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum HyperLogLogError {
+    InvalidPrecision,
+    IncompatiblePrecision,
+}
+
+/// The register and the rank of a hash in the dense sketch of precision `p`: the top `p` bits choose the register,
+/// and the rank is one more than the number of zeros that lead the other bits.
+pub fn dense_parts(hash: u64, p: u8) -> (usize, u32)
+    requires { (4 ≤ p) × (p ≤ 18) }
+    ensures { (result.0 ≡ specs.index p hash) × (result.1 ≡ specs.rank p hash) }
+{
+    let index = (hash >> (64 - p)) as usize;
+    let rest = (hash << p) | (1 << (p - 1));
+    (index, 1 + rest.leading_zeros())
+}
+
+/// A hash as a code of the sparse sketch, which works at precision 25.
+pub fn encode_hash(hash: u64, p: u8) -> u32
+    requires { (4 ≤ p) × (p ≤ 18) }
+    ensures { result ≡ specs.encoded p hash }
+{
+    // As the crate's `extract`, with its constant 25 written out.
+    let index: u64 = hash >> 39;
+    let dif: u64 = (hash << p) >> (39 + p);
+    if dif == 0 {
+        let rest = (hash << 25) | (1 << 24);
+        let zeros: u32 = 1 + rest.leading_zeros();
+        return ((index as u32) << 7) | (zeros << 1) | 1;
+    }
+    (index << 1) as u32
+}
+
+/// The register and the rank that a code stands for.
+pub fn decode_hash(code: u32, p: u8) -> (u32, usize)
+    requires { (4 ≤ p) × (p ≤ 18) }
+    ensures {
+        (h : ℕ) → h < 2 ^ 64 → code ≡ specs.encoded p h → (result.0 ≡ specs.rank p h) × (result.1 ≡ specs.index p h)
+    }
+    ensures parts { (result.0 ≡ specs.code_zeros p code) × (result.1 ≡ specs.code_index p code) }
+{
+    if code & 1 == 1 {
+        let zeros = ((code << 25) >> 26) + (25 - p) as u32;
+        let index = code >> (32 - p);
+        return (zeros, index as usize);
+    }
+    let hash = code << (6 + p);
+    let index = (code << 6) >> (32 - p);
+    (hash.leading_zeros() + 1, index as usize)
+}
+
+/// An estimate of the number of distinct values that were added, from a sketch of a few kilobytes.
+///
+/// What it holds is, for each of its 2^`precision` registers, the greatest rank of the hashes that were added to it:
+/// `specs.sparse_rank` in the sparse form, `specs.dense_rank` in the dense one. The contracts below say what each
+/// method does to that.
+pub struct HyperLogLogPlus<B: BuildHasher + Drop> {
+    builder: B,
+    precision: u8,
+    counts: (usize, usize, usize),
+    tmpset: Vec<u32>,
+    sparse: DifIntVec,
+    registers: Option<RegistersPlus>,
+
+    ghost precise: { (4 ≤ precision) × (precision ≤ 18) },
+    ghost sizes: { counts ≡ (2 ^ precision, 2 ^ 24, 4 * 2 ^ precision / 5) },
+    ghost dense: { elim registers [ None ↦ ⊤ | Some r ↦ r.count ≡ 2 ^ precision ] },
+    ghost codes: { specs.Codes sparse.last sparse.buf },
+    ghost small: { (length tmpset * 100 ≤ counts.2) × (registers ≡ None → length sparse.buf ≤ counts.2) },
+}
+
+impl<B: BuildHasher + Drop> Drop for HyperLogLogPlus<B> {
+    fn drop(&mut self);
+}
+
+impl<B: BuildHasher + Drop> HyperLogLogPlus<B> {
+    /// A sketch with 2^`precision` registers, from 2^4 to 2^18. More registers give a better estimate.
+    pub fn new(precision: u8, builder: B) -> Result<HyperLogLogPlus<B>, HyperLogLogError>
+        ensures { (result ≡ Err types.InvalidPrecision) ↔ ((precision < 4) ⊎ (18 < precision)) }
+        ensures made {
+            elim result [
+                | Ok s ↦ (s.precision ≡ precision) × ((i : ℕ) → elim s.registers [
+                        | None ↦ specs.sparse_rank s.precision s.sparse.buf s.tmpset i
+                        | Some r ↦ specs.dense_rank s.precision r.buf i
+                    ] ≡ 0)
+                | Err e ↦ e ≡ types.InvalidPrecision
+            ]
+        }
+    {
+        if precision < 4 || precision > 18 {
+            return Err(HyperLogLogError::InvalidPrecision);
+        }
+        let count = 1usize << precision;
+        Ok(HyperLogLogPlus {
+            builder: builder,
+            precision: precision,
+            counts: (count, 1usize << 24, 4 * count / 5),
+            tmpset: Vec::new(),
+            sparse: DifIntVec::new(),
+            registers: None,
+        })
+    }
+
+    /// The precision that the sketch was made with.
+    pub fn precision(&self) -> u8
+        ensures { result ≡ self.now.precision }
+    {
+        self.precision
+    }
+
+    /// Whether the sketch is still sparse.
+    pub fn is_sparse(&self) -> bool
+        ensures { result ≡ elim self.now.registers [ None ↦ true | Some _ ↦ false ] }
+    {
+        self.registers.is_none()
+    }
+
+    /// Adds a value, by its hash: the one that the builder's hasher gives, which the contract can't name.
+    pub fn insert<R: Hash>(&mut self, value: &R)
+        ensures precision { self.new.precision ≡ self.old.precision }
+        ensures content {
+            (hash : ℕ) × (hash < 2 ^ 64) × ((i : ℕ) → elim self.new.registers [
+                    | None ↦ specs.sparse_rank self.new.precision self.new.sparse.buf self.new.tmpset i
+                    | Some r ↦ specs.dense_rank self.new.precision r.buf i
+                ]
+                ≡ cond (eqb i (specs.index self.old.precision hash))
+                    (max (elim self.old.registers [
+                            | None ↦ specs.sparse_rank self.old.precision self.old.sparse.buf self.old.tmpset i
+                            | Some r ↦ specs.dense_rank self.old.precision r.buf i
+                        ]) (specs.rank self.old.precision hash))
+                    (elim self.old.registers [
+                            | None ↦ specs.sparse_rank self.old.precision self.old.sparse.buf self.old.tmpset i
+                            | Some r ↦ specs.dense_rank self.old.precision r.buf i
+                        ]))
+        }
+    {
+        let mut hasher = self.builder.build_hasher();
+        R::hash(value, &mut hasher);
+        let hash: u64 = hasher.finish();
+        self.insert_hash(hash);
+    }
+
+    /// Adds a value by a hash of 64 bits that was made outside.
+    pub fn insert_hash(&mut self, hash: u64)
+        ensures precision { self.new.precision ≡ self.old.precision }
+        ensures content {
+            (i : ℕ) → elim self.new.registers [
+                    | None ↦ specs.sparse_rank self.new.precision self.new.sparse.buf self.new.tmpset i
+                    | Some r ↦ specs.dense_rank self.new.precision r.buf i
+                ]
+                ≡ cond (eqb i (specs.index self.old.precision hash))
+                    (max (elim self.old.registers [
+                            | None ↦ specs.sparse_rank self.old.precision self.old.sparse.buf self.old.tmpset i
+                            | Some r ↦ specs.dense_rank self.old.precision r.buf i
+                        ]) (specs.rank self.old.precision hash))
+                    (elim self.old.registers [
+                            | None ↦ specs.sparse_rank self.old.precision self.old.sparse.buf self.old.tmpset i
+                            | Some r ↦ specs.dense_rank self.old.precision r.buf i
+                        ])
+        }
+    {
+        match &mut self.registers {
+            Some(registers) => {
+                let (index, zeros) = dense_parts(hash, self.precision);
+                registers.set_greater(index, zeros);
+            }
+            None => {
+                let hash_code = encode_hash(hash, self.precision);
+                self.tmpset.push(hash_code);
+                if self.tmpset.len() * 100 > self.counts.2 {
+                    settle(&mut self.tmpset, &mut self.sparse, &mut self.registers, self.precision, self.counts);
+                }
+            }
+        }
+    }
+
+    /// Adds what another sketch of the same precision holds.
+    pub fn merge(&mut self, other: &HyperLogLogPlus<B>) -> Result<(), HyperLogLogError>
+        ensures { (result ≡ Err types.IncompatiblePrecision) ↔ (self.old.precision ≢ other.now.precision) }
+        ensures done {
+            elim result [
+                | Ok _ ↦
+                    (self.old.precision ≡ other.now.precision) × (self.new.precision ≡ self.old.precision)
+                        × ((i : ℕ) → elim self.new.registers [
+                                | None ↦ specs.sparse_rank self.new.precision self.new.sparse.buf self.new.tmpset i
+                                | Some r ↦ specs.dense_rank self.new.precision r.buf i
+                            ]
+                            ≡ max
+                                (elim self.old.registers [
+                                    | None ↦ specs.sparse_rank self.old.precision self.old.sparse.buf self.old.tmpset i
+                                    | Some r ↦ specs.dense_rank self.old.precision r.buf i
+                                ])
+                                (elim other.now.registers [
+                                    | None ↦
+                                        specs.sparse_rank other.now.precision other.now.sparse.buf other.now.tmpset i
+                                    | Some r ↦ specs.dense_rank other.now.precision r.buf i
+                                ]))
+                | Err e ↦
+                    (e ≡ types.IncompatiblePrecision) × (self.old.precision ≢ other.now.precision)
+                        × (self.new ≡ self.old)
+            ]
+        }
+    {
+        if self.precision != other.precision {
+            return Err(HyperLogLogError::IncompatiblePrecision);
+        }
+        match &other.registers {
+            None => match &mut self.registers {
+                None => {
+                    let mut j = 0;
+                    while j < other.tmpset.len() {
+                        self.tmpset.push(other.tmpset[j]);
+                        j += 1;
+                    }
+                    let (mut at, mut last) = (0, 0u32);
+                    while at < other.sparse.len() {
+                        let (hash_code, next) = other.sparse.next(at, last);
+                        self.tmpset.push(hash_code);
+                        at = next;
+                        last = hash_code;
+                    }
+                    if self.tmpset.len() * 100 > self.counts.2 {
+                        settle(&mut self.tmpset, &mut self.sparse, &mut self.registers, self.precision, self.counts);
+                    }
+                }
+                Some(registers) => {
+                    // As in `to_registers`, a code whose parts fall outside the registers is passed over.
+                    let mut j = 0;
+                    while j < other.tmpset.len() {
+                        let (zeros, index) = decode_hash(other.tmpset[j], other.precision);
+                        if index < registers.count() && zeros < 64 {
+                            registers.set_greater(index, zeros);
+                        }
+                        j += 1;
+                    }
+                    let (mut at, mut last) = (0, 0u32);
+                    while at < other.sparse.len() {
+                        let (hash_code, next) = other.sparse.next(at, last);
+                        let (zeros, index) = decode_hash(hash_code, other.precision);
+                        if index < registers.count() && zeros < 64 {
+                            registers.set_greater(index, zeros);
+                        }
+                        at = next;
+                        last = hash_code;
+                    }
+                }
+            },
+            Some(others) => {
+                if self.registers.is_none() {
+                    settle(&mut self.tmpset, &mut self.sparse, &mut self.registers, self.precision, self.counts);
+                    if self.registers.is_none() {
+                        self.registers = Some(to_registers(&self.sparse, self.precision, self.counts.0));
+                        self.tmpset.clear();
+                        self.sparse.clear();
+                    }
+                }
+                if let Some(registers) = &mut self.registers {
+                    let mut i = 0;
+                    while i < others.count() {
+                        registers.set_greater(i, others.get(i));
+                        i += 1;
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// The estimate of the number of distinct values that were added.
+    pub fn count(&mut self) -> f64
+        ensures precision { self.new.precision ≡ self.old.precision }
+        ensures content {
+            (i : ℕ) → elim self.new.registers [
+                | None ↦ specs.sparse_rank self.new.precision self.new.sparse.buf self.new.tmpset i
+                | Some r ↦ specs.dense_rank self.new.precision r.buf i
+            ] ≡ elim self.old.registers [
+                | None ↦ specs.sparse_rank self.old.precision self.old.sparse.buf self.old.tmpset i
+                | Some r ↦ specs.dense_rank self.old.precision r.buf i
+            ]
+        }
+    {
+        if self.registers.is_none() {
+            settle(&mut self.tmpset, &mut self.sparse, &mut self.registers, self.precision, self.counts);
+        }
+        match &self.registers {
+            Some(registers) => {
+                let zeros = registers.zeros();
+                if zeros != 0 {
+                    let correction = estimate::linear_count(self.counts.0, zeros);
+                    if correction <= estimate::threshold(self.precision) {
+                        return correction;
+                    }
+                }
+                estimate::corrected(registers, self.counts.0, self.precision)
+            }
+            None => {
+                let zeros = self.counts.1 - self.sparse.count();
+                estimate::linear_count(self.counts.1, zeros)
+            }
+        }
+    }
+}
+
+/// Merges the codes that wait into the sparse list, and turns the sketch dense if that list has grown too long.
+fn settle(
+    tmpset: &mut Vec<u32>,
+    sparse: &mut DifIntVec,
+    registers: &mut Option<RegistersPlus>,
+    precision: u8,
+    counts: (usize, usize, usize),
+)
+    requires {
+        (4 ≤ precision) × (precision ≤ 18) × (counts ≡ (2 ^ precision, 2 ^ 24, 4 * 2 ^ precision / 5))
+            × (registers.old ≡ None) × specs.Codes sparse.old.last sparse.old.buf
+            × (length tmpset.old < 2 ^ 32) × (length sparse.old.buf ≤ counts.2)
+    }
+    ensures {
+        specs.Codes sparse.new.last sparse.new.buf × (tmpset.new ≡ [])
+            × elim registers.new [ None ↦ ⊤ | Some r ↦ r.count ≡ 2 ^ precision ]
+            × (registers.new ≡ None → length sparse.new.buf ≤ counts.2)
+            × ((i : ℕ) → elim registers.new [
+                    | None ↦ specs.sparse_rank precision sparse.new.buf tmpset.new i
+                    | Some r ↦ specs.dense_rank precision r.buf i
+                ] ≡ specs.sparse_rank precision sparse.old.buf tmpset.old i)
+    }
+{
+    merge_codes(tmpset, sparse, precision);
+    if sparse.len() > counts.2 {
+        *registers = Some(to_registers(sparse, precision, counts.0));
+        tmpset.clear();
+        sparse.clear();
+    }
+}
+
+/// New registers that hold the codes of the sparse list.
+fn to_registers(sparse: &DifIntVec, precision: u8, count: usize) -> RegistersPlus
+    requires { (4 ≤ precision) × (precision ≤ 18) × (count ≡ 2 ^ precision) × specs.Codes sparse.now.last sparse.now.buf }
+    ensures { result.count ≡ count }
+    ensures content {
+        (i : ℕ) → specs.dense_rank precision result.buf i ≡ specs.rank_in precision i (specs.codes_of sparse.now.buf)
+    }
+{
+    let mut registers = RegistersPlus::with_count(count);
+    let (mut at, mut last) = (0, 0u32);
+    while at < sparse.len() {
+        let (code, next) = sparse.next(at, last);
+        let (zeros, index) = decode_hash(code, precision);
+        // Every code from `encode_hash` passes, as `decode_hash` proves; the crate would panic on one that didn't.
+        if index < count && zeros < 64 {
+            registers.set_greater(index, zeros);
+        }
+        at = next;
+        last = code;
+    }
+    registers
+}
+
+/// Merges the codes that wait into the sorted sparse list, each once.
+fn merge_codes(tmpset: &mut Vec<u32>, sparse: &mut DifIntVec, precision: u8)
+    requires {
+        (4 ≤ precision) × (precision ≤ 18) × specs.Codes sparse.old.last sparse.old.buf
+            × (length tmpset.old < 2 ^ 32) × (length sparse.old.buf < 2 ^ 32)
+    }
+    ensures { specs.Codes sparse.new.last sparse.new.buf × (tmpset.new ≡ []) }
+    ensures content {
+        (i : ℕ) → specs.rank_in precision i (specs.codes_of sparse.new.buf)
+            ≡ specs.sparse_rank precision sparse.old.buf tmpset.old i
+    }
+{
+    tmpset.sort_unstable();
+    let mut buf = DifIntVec::with_capacity(sparse.len());
+    let mut i = 0;
+    let (mut at, mut last) = (0, 0u32);
+    let mut have = false;
+    let mut code = 0u32;
+    if at < sparse.len() {
+        let (value, next) = sparse.next(at, last);
+        code = value;
+        at = next;
+        last = value;
+        have = true;
+    }
+    while i < tmpset.len() || have {
+        if i < tmpset.len() && i > 0 && tmpset[i] == tmpset[i - 1] {
+            i += 1;
+            continue;
+        }
+        let take_set = if i >= tmpset.len() {
+            false
+        } else if !have {
+            true
+        } else {
+            tmpset[i] <= code
+        };
+        if take_set {
+            let set_code = tmpset[i];
+            buf.push(set_code);
+            i += 1;
+            if have && set_code == code {
+                have = false;
+            }
+        } else {
+            buf.push(code);
+            have = false;
+        }
+        if !have && at < sparse.len() {
+            let (value, next) = sparse.next(at, last);
+            code = value;
+            at = next;
+            last = value;
+            have = true;
+        }
+    }
+    *sparse = buf;
+    tmpset.clear();
+}
